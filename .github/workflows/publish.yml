@@ -6,12 +6,8 @@ name: publish
 on:
   schedule:
     - cron: '7,37 * * * *'   # 30分ごと。混む毎時0分・30分を避ける
+  # 手動実行は入力なし。前回分なしでの作り直しは docs/RULES.md 5節「自動配置」の手順で行う（2026-12-05）
   workflow_dispatch:
-    inputs:
-      initial:
-        description: '初回の配置（公開中のサイトに前回分がないときだけ。前回分なしで始める）'
-        type: boolean
-        default: false
   push:
     branches: [main]
 
@@ -30,7 +26,6 @@ jobs:
     env:
       GRID_PUBLIC_CHECKOUT: '1'
       SITE_URL: https://yamanami-works.github.io/grid-flow-map/
-      INITIAL: ${{ github.event_name == 'workflow_dispatch' && inputs.initial && '--initial' || '' }}
     outputs:
       stale: ${{ steps.validate.outputs.stale }}
     steps:
@@ -43,7 +38,7 @@ jobs:
       # インストール時のスクリプトは実行しない（あるのは esbuild・fsevents だけで不要。乗っ取られた依存が成果物を書き換える余地を減らす。2026-11-24）
       - run: npm ci --ignore-scripts
       # ⓪ 前回分の読み戻し（公開中のサイトから。カタログの sha256 で照合。失敗したら配置しない）
-      - run: node scripts/restore-flows.mjs "$SITE_URL" $INITIAL
+      - run: node scripts/restore-flows.mjs "$SITE_URL"
       # 原子力の号機の運転状態（原子力規制委員会、1日1回。2026-11-10、docs/RULES.md 5節）：
       #   公開中のサイトの前回分を読み戻し（sha256 で照合）、日本時間で今日取得済みなら取らない。push では読み戻しだけ。失敗しても配置は止めない
       - env:
@@ -71,7 +66,7 @@ jobs:
         run: node scripts/update-all.mjs
       # ② 前回との比較の検証。鮮度（観測のある最新の日付が日本時間の今日か前日）は配置を止めず、警告と stale の出力だけ
       - id: validate
-        run: node scripts/validate-flows.mjs tmp/prev-flows $INITIAL
+        run: node scripts/validate-flows.mjs tmp/prev-flows
       # ③ テスト ④ ビルド ⑤ 公開前チェック
       - run: npm test
       - run: npm run build

@@ -9,9 +9,9 @@ const yml = readFileSync('.github/workflows/publish.yml', 'utf8').replace(/\r\n/
 const job = name => { const m = yml.match(new RegExp(String.raw`\n  ${name}:\n([\s\S]*?)(?=\n  [a-z-]+:\n|$)`)); assert.ok(m, name); return m[1]; };
 const build = job('build'), deploy = job('deploy'), freshness = job('freshness');
 
-test('起動：30分ごと・手動（initial）・main への push だけ。pull_request_target は使わない', () => {
+test('起動：30分ごと・手動（入力なし）・main への push だけ。pull_request_target は使わない', () => {
   assert.match(yml, /\n {4}- cron: '7,37 \* \* \* \*'/);
-  assert.match(yml, /\n  workflow_dispatch:\n {4}inputs:\n {6}initial:\n[\s\S]*?type: boolean\n {8}default: false/);
+  assert.match(yml, /\n  workflow_dispatch:\n  push:\n/);
   assert.match(yml, /\n  push:\n {4}branches: \[main\]\n/);
   assert.ok(!/pull_request/.test(yml));
 });
@@ -42,10 +42,11 @@ test('checkout は資格情報を残さない。Node 22、同時実行は1つで
   assert.match(deploy, /\n {4}timeout-minutes: 10\n/);
 });
 
-test('目印 GRID_PUBLIC_CHECKOUT は build だけ。initial は手動実行のときだけ効く', () => {
+test('目印 GRID_PUBLIC_CHECKOUT は build だけ。前回分なしで始める指定はワークフローに置かない（作り直しは印のファイル。保留159）', () => {
   assert.match(build, /\n {6}GRID_PUBLIC_CHECKOUT: '1'\n/);
   assert.equal((yml.match(/GRID_PUBLIC_CHECKOUT/g) ?? []).length, 1);
-  assert.match(build, /INITIAL: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.initial && '--initial' \|\| '' \}\}/);
+  assert.ok(!/initial/i.test(yml), 'initial の語がない（入力・環境変数・引数のどれも）');
+  assert.ok(!/\binputs\b/.test(yml), '手動実行の入力がない（外部から起動する鍵で指定できる値を持たない）');
 });
 
 test('前回分の読み戻し先は公開サイトの URL（2026-11-08 アカウント名を yamanami-works に変更、保留91）。旧名は残さない', () => {
@@ -55,7 +56,7 @@ test('前回分の読み戻し先は公開サイトの URL（2026-11-08 アカ�
 });
 
 test('build の順序：読み戻し→前回分の写し→取得→検証→テスト→ビルド→公開前チェック→成果物', () => {
-  const order = ['npm ci', 'restore-flows.mjs "$SITE_URL" $INITIAL', 'mkdir -p public/data/occto tmp/prev-flows', 'update-all.mjs', 'validate-flows.mjs tmp/prev-flows $INITIAL', 'run: npm test', 'run: npm run build', 'run: npm run check:publish', 'upload-pages-artifact'];
+  const order = ['npm ci', 'restore-flows.mjs "$SITE_URL"\n', 'mkdir -p public/data/occto tmp/prev-flows', 'update-all.mjs', 'validate-flows.mjs tmp/prev-flows\n', 'run: npm test', 'run: npm run build', 'run: npm run check:publish', 'upload-pages-artifact'];
   const at = order.map(s => build.indexOf(s));
   assert.ok(at.every(i => i >= 0), JSON.stringify(at));
   assert.deepEqual([...at].sort((a, b) => a - b), at);
@@ -76,7 +77,7 @@ test('OCCTO の中間の証明書は取得（update-all）の手順にだけ追�
 
 test('鮮度は配置を止めない：検証の stale を build の出力にし、定期・手動のときだけ配置の後のジョブで失敗の印を出す（保留53）', () => {
   assert.match(build, /\n {4}outputs:\n {6}stale: \$\{\{ steps\.validate\.outputs\.stale \}\}\n {4}steps:\n/);
-  assert.match(build, /\n {6}- id: validate\n {8}run: node scripts\/validate-flows\.mjs tmp\/prev-flows \$INITIAL\n/);
+  assert.match(build, /\n {6}- id: validate\n {8}run: node scripts\/validate-flows\.mjs tmp\/prev-flows\n/);
   assert.match(freshness, /^ {4}needs: \[build, deploy\]\n {4}if: needs\.build\.outputs\.stale == 'true' && github\.event_name != 'push'\n/);
   assert.ok(!/uses:/.test(freshness), '外部アクションを使わない');
   assert.match(freshness, /\n {10}exit 1\n?$/);

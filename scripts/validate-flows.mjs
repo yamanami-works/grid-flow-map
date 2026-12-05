@@ -12,8 +12,11 @@
 //   （publish.yml は定期・手動のとき、配置の後のジョブで失敗の印を出す）。今日より後の日付は時計かデータの誤りとして失敗。--initial でも同じ。
 // ⑦ 表の形の変化（2026-11-09 保留93 オーナー承認）：観測のある最新の日の実績・運用容量の行の組が、30日で最も多い組と違えば警告だけ（配置は止めない）。
 //   運用容量が0行の日は「未公表」と分けて出す。線名は Actions の命令にならない形にして最大3本（scripts/flow-shape.mjs）。
-// 前回分のファイルがないとき、②〜⑤は --initial（初回の配置。restore-flows と同じワークフローの入力から渡す）のときだけ飛ばす。それ以外は失敗。
+// 前回分のファイルがないとき、②〜⑤は --initial（手元での指定）か、restore-flows.mjs が作り直しの印で空から始めた（tmp/rebuild-from-empty.done がある）ときだけ飛ばす。
+// それ以外は失敗。印そのものは読まない（日付の判定は restore-flows.mjs の1回だけ。2026-12-05 保留159）。
 import {readFile, appendFile} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
+import {DONE} from './rebuild-flag.mjs';
 import path from 'node:path';
 import {SPLIT_FLOWS} from './flow-split.mjs';
 import {validateFlowDays} from './validate-flow.mjs';
@@ -75,6 +78,9 @@ export function staleFlows(days, now = new Date()) {
   return latest === today || latest === yesterday ? {} : {stale: latest ?? '観測なし'};
 }
 
+/** restore-flows.mjs が作り直しの印で空から始めたか（tmp/rebuild-from-empty.done の有無） */
+export const startedEmpty = (root = '.') => existsSync(path.join(root, DONE));
+
 const readJson = async file => { try { return JSON.parse(await readFile(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw Error(`${file} を読めない：${e.message}`); } };
 
 /** 10データを比べる。戻り値：{errors:[データ名：理由], stale:[データ名：最新の観測日], shapes:[警告の文], info:[行]}。shapes は表の形の変化（⑦、警告だけ。scripts/flow-shape.mjs） */
@@ -99,7 +105,9 @@ export async function validateFlows({prevDir, curDir = 'public/data', initial = 
 if (process.argv[1]?.endsWith('validate-flows.mjs')) {
   const args = process.argv.slice(2), dirs = args.filter(a => !a.startsWith('--'));
   if (dirs.length !== 1 || args.some(a => a.startsWith('--') && a !== '--initial')) { console.error('使い方：node scripts/validate-flows.mjs <前回分のフォルダ> [--initial]'); process.exit(2); }
-  const {errors, stale, shapes, info} = await validateFlows({prevDir: dirs[0], initial: args.includes('--initial')});
+  const initial = args.includes('--initial') || startedEmpty();
+  if (initial) console.log('前回分なしで始めた実行：前回分のないデータは比較を飛ばす');
+  const {errors, stale, shapes, info} = await validateFlows({prevDir: dirs[0], initial});
   for (const l of info) console.log(l);
   for (const s of shapes) console.log('::warning::' + s);
   for (const s of stale) console.log('::warning::鮮度：観測のある最新の日付が日本時間の今日・前日でない ' + s);

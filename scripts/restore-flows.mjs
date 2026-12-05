@@ -6,9 +6,12 @@
 // - 書き込み先はサイトの url ではなく、手元に固定した対応（SPLIT_FLOWS と手元の catalog）で決める。サイトの url が違えば失敗。
 // - 東北は各日を public/data/occto/<日付>.json にも書く（update-occto.mjs が読む形。30日の窓の中だけ）。
 // - 1つでも失敗したら何も書かずに終了コード1（配置しない）。
-// - --initial（初回の配置。手動実行の入力で明示）のときだけ、サイトにカタログがない（404）か、潮流の全10データに sha256 がない場合に、何も書かずに成功で終える。
+// - --initial（手元での指定）か、作り直しの印（scripts/rebuild-flag.mjs。ワークフローの入力では指定できない。2026-12-05 保留159）が有効なときだけ、
+//   サイトにカタログがない（404）か、潮流の全10データに sha256 がない場合に、何も書かずに成功で終え、tmp/rebuild-from-empty.done を書く。
 //   照合の不一致・形式の誤りは --initial でも失敗。
 import {readFile, writeFile, rename, mkdir} from 'node:fs/promises';
+import {rmSync, mkdirSync, writeFileSync} from 'node:fs';
+import {rebuildAllowed, FLAG, DONE} from './rebuild-flag.mjs';
 import {createHash} from 'node:crypto';
 import {readLimited} from './read-limited.mjs';
 import path from 'node:path';
@@ -95,9 +98,19 @@ export async function restoreFlows({base, initial = false, fetchImpl = fetch, ro
   return {restored: got.map(g => g.name + '.json'), occtoDays: occto.length, initial: false};
 }
 
+/** コマンドとしての実行：作り直しの印を読み、前回の DONE を消して読み戻し、空から始めたときだけ DONE を書いて validate-flows.mjs に知らせる。
+ *  印の判定はここだけ（restoreFlows() 本体は印を読まない。テストがリポジトリの印に左右されないように） */
+export async function restoreCli({base, initial = false, root = '.', now = new Date(), log = console.log, ...opts}) {
+  if (rebuildAllowed({root, now})) { initial = true; log('作り直しの印が有効（' + FLAG + '）'); }
+  rmSync(path.join(root, DONE), {force: true});
+  const r = await restoreFlows({base, initial, root, log, ...opts});
+  if (r.initial) { mkdirSync(path.join(root, path.dirname(DONE)), {recursive: true}); writeFileSync(path.join(root, DONE), now.toISOString() + '\n'); }
+  return r;
+}
+
 if (process.argv[1]?.endsWith('restore-flows.mjs')) {
   const args = process.argv.slice(2), base = args.find(a => !a.startsWith('--'));
   const unknown = args.filter(a => a.startsWith('--') && a !== '--initial');
   if (!base || unknown.length || args.filter(a => !a.startsWith('--')).length !== 1) { console.error('使い方：node scripts/restore-flows.mjs <https://…/> [--initial]'); process.exit(2); }
-  await restoreFlows({base, initial: args.includes('--initial')}).catch(e => { console.error('読み戻しに失敗（何も書いていない）：' + e.message); process.exit(1); });
+  await restoreCli({base, initial: args.includes('--initial')}).catch(e => { console.error('読み戻しに失敗（何も書いていない）：' + e.message); process.exit(1); });
 }
