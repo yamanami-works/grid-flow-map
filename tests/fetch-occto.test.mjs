@@ -1,6 +1,7 @@
 // 2026-10-31 公開残件2：OCCTO 地内実績・運用容量の取得（scripts/fetch-occto.mjs、fetch-occto.ps1 の Node 版）の判定と要求。ネットワークは使わない
 import test from 'node:test'; import assert from 'node:assert/strict';
-import {judge, parseBody, sha256Upper, session, retryOnce, retryable, readLimited, MAX_BYTES, EMPTY_CAPACITY} from '../scripts/fetch-occto.mjs';
+import {mkdtempSync, readFileSync} from 'node:fs'; import {tmpdir} from 'node:os'; import {join} from 'node:path';
+import {judge, parseBody, sha256Upper, session, retryOnce, retryable, readLimited, MAX_BYTES, EMPTY_CAPACITY, areaFetcher, fetchOccto} from '../scripts/fetch-occto.mjs';
 
 const ok = (rows = [{a: 1}], totalPage = '1') => ({root: {bizRoot: {table: {table1: {table1: {totalPage, rows}}}}}});
 const err = (...ids) => ({root: {errMessage: ids.map(msgId => ({msgId}))}});
@@ -93,4 +94,65 @@ test('要求：retry:false なら 5xx を送り直さず失敗する', async () 
   const {fetchImpl, calls} = fakeFetch([{status: 503}, {}]);
   await assert.rejects(session({fetchImpl, wait: async () => {}, retry: false})('https://example.test/'), /HTTP 503/);
   assert.equal(calls.length, 1);
+});
+// 2026-12-06 定期更新の短縮（オーナー指示「案Aで進めて」）：1地域の日付をまたいで1つのセッションで取る（areaFetcher）
+const okBody = JSON.stringify(ok([{a: 1}]));
+function fakeSessions({fail = () => false, onRequest = () => {}} = {}) {
+  const calls = [], sessions = [];
+  const makeSession = () => { const id = sessions.length; sessions.push(id);
+    return async (url, body) => { const kind = url.includes('LOGIN') ? 'login' : body?.['fwExtention.pathInfo'] === 'MENU' ? 'form' : 'query';
+      const c = {session: id, kind, code: url.match(/CB01S0\d0/)?.[0], date: body?.tgtNngp}; calls.push(c); onRequest(c);
+      if (fail(c)) throw Error('fetch failed'); return Buffer.from(kind === 'query' ? okBody : '<html></html>'); }; };
+  return {calls, sessions, makeSession};
+}
+const tmpDir = () => mkdtempSync(join(tmpdir(), 'occto-test-'));
+const brief = calls => calls.map(c => [c.session, c.kind, c.code ?? '', c.date ?? ''].join(' '));
+test('areaFetcher：ログインは1回、画面は種類ごとに初回だけ。3日分は9要求で、ファイルと取得記録は日付ごと', async () => {
+  const {calls, makeSession} = fakeSessions(), dir = tmpDir();
+  const fetchDay = areaFetcher({area: '10', allowEmptyCapacity: true, makeSession, log: () => {}});
+  for (const d of ['2026-12-06', '2026-12-05', '2026-11-20']) await fetchDay(d, join(dir, d));
+  assert.deepEqual(brief(calls), ['0 login  ', '0 form CB01S020 ', '0 query CB01S020 2026/12/06', '0 form CB01S010 ', '0 query CB01S010 2026/12/06',
+    '0 query CB01S020 2026/12/05', '0 query CB01S010 2026/12/05', '0 query CB01S020 2026/11/20', '0 query CB01S010 2026/11/20']);
+  for (const d of ['2026-12-06', '2026-11-20']) for (const k of ['actual', 'capacity']) {
+    assert.equal(readFileSync(join(dir, d, k + '.json'), 'utf8'), okBody);
+    const src = JSON.parse(readFileSync(join(dir, d, k + '.json.source.json'), 'utf8'));
+    assert.equal(src.date, d.replaceAll('-', '/')); assert.equal(src.area, '10'); assert.equal(src.sha256, sha256Upper(Buffer.from(okBody)));
+  }
+});
+test('areaFetcher：失敗した日は再試行せず、次の日はセッションを作り直してログインから。作り直しの前に要求の間をあける', async () => {
+  let t = 1000; const waits = [];
+  const {calls, sessions, makeSession} = fakeSessions({fail: c => c.date === '2026/12/05' && c.code === 'CB01S020', onRequest: () => { t += 100; }});
+  const fetchDay = areaFetcher({area: '10', makeSession, now: () => t, wait: async ms => { waits.push(ms); t += ms; }, intervalMs: 1000, log: () => {}}), dir = tmpDir();
+  await fetchDay('2026-12-06', join(dir, 'a'));
+  await assert.rejects(fetchDay('2026-12-05', join(dir, 'b')), /fetch failed/);
+  await fetchDay('2026-11-20', join(dir, 'c'));
+  assert.equal(sessions.length, 2);
+  assert.deepEqual(brief(calls.slice(5)), ['0 query CB01S020 2026/12/05', '1 login  ', '1 form CB01S020 ', '1 query CB01S020 2026/11/20', '1 form CB01S010 ', '1 query CB01S010 2026/11/20']);
+  assert.deepEqual(waits, [1000], '失敗の直後のログインの前に1秒');
+});
+test('areaFetcher：1日の期限を超えたら失敗し、次の日はログインから', async () => {
+  let t = 0;
+  const {calls, makeSession} = fakeSessions({onRequest: c => { if (c.date === '2026/12/05') t += 100000; }});
+  const fetchDay = areaFetcher({area: '10', makeSession, now: () => t, wait: async ms => { t += ms; }, dayTimeoutMs: 90000, log: () => {}}), dir = tmpDir();
+  await fetchDay('2026-12-06', join(dir, 'a'));
+  t += 1;
+  await assert.rejects(fetchDay('2026-12-05', join(dir, 'b')), /day timeout/);
+  await fetchDay('2026-11-20', join(dir, 'c'));
+  assert.equal(calls.filter(c => c.date === '2026/12/05').length, 1, '期限を超えた後は送らない');
+  assert.equal(calls.filter(c => c.kind === 'login').length, 2);
+  assert.throws(() => areaFetcher({area: '11'}), /area/);
+  await assert.rejects(fetchDay('20261206'), /YYYY-MM-DD/);
+});
+test('fetchOccto（1日分・CLI）：要求の順序は ログイン→画面→検索→画面→検索 のまま', async () => {
+  const {calls, makeSession} = fakeSessions(), dir = tmpDir();
+  await fetchOccto({date: '2026-12-06', area: '10', out: dir, request: makeSession(), log: () => {}});
+  assert.deepEqual(calls.map(c => c.kind + ' ' + (c.code ?? '')), ['login ', 'form CB01S020', 'query CB01S020', 'form CB01S010', 'query CB01S010']);
+});
+test('areaFetcher：初日の画面の取得で失敗しても、次の日はログイン→画面から始める', async () => {
+  let failed = false;
+  const {calls, makeSession} = fakeSessions({fail: c => c.kind === 'form' && c.code === 'CB01S010' && !failed && (failed = true)});
+  const fetchDay = areaFetcher({area: '10', makeSession, wait: async () => {}, log: () => {}}), dir = tmpDir();
+  await assert.rejects(fetchDay('2026-12-06', join(dir, 'a')), /fetch failed/);
+  await fetchDay('2026-12-05', join(dir, 'b'));
+  assert.deepEqual(brief(calls.slice(4)), ['1 login  ', '1 form CB01S020 ', '1 query CB01S020 2026/12/05', '1 form CB01S010 ', '1 query CB01S010 2026/12/05']);
 });

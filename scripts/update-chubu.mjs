@@ -1,5 +1,5 @@
 import {readFile,writeFile,mkdir,rename} from 'node:fs/promises';
-import {execFileSync} from 'node:child_process';
+import {areaFetcher} from './fetch-occto.mjs';
 import {chubuSnapshot} from './chubu-flow.mjs';
 import {publishFile,windowDates,refetchDates,keepCapacities} from './occto-publication.mjs';
 const read=async p=>JSON.parse((await readFile(p,'utf8')).replace(/^\uFEFF/,''));
@@ -15,9 +15,11 @@ try{
  // Recheck yesterday as well: late publication at midnight must not be frozen.
  // さらに直近30日のうち取得が最も古い日を取り直す（OCCTOの遡及修正。古い日の失敗は全体を止めない）
  const stale=refetchDates(date,[...days.values()]);
+ // 日付をまたいで1つのセッションで取る（ログインは1回、1日の期限90秒。2026-12-06 定期更新の短縮）
+ const fetchDay=areaFetcher({area:'04',allowEmptyCapacity:true});
  for(const target of [...windowDates(date).slice(0,2),...stale]){try{
   const dir='data/raw/occto-chubu-'+target;
-  execFileSync(process.execPath,['scripts/fetch-occto.mjs',target,'--area','04','--out',dir,'--allow-empty-capacity'],{stdio:'inherit',windowsHide:true,timeout:90000});
+  await fetchDay(target,dir);
   const source=await read(dir+'/actual.json.source.json');
   // 運用容量がOCCTO側で未公表（YA000010SW）の日は実績だけ使う。その日に前に取れた運用容量は残す（2026-10-25 オーナー承認 保留27）
   days.set(target,keepCapacities(chubuSnapshot(await read(dir+'/actual.json'),await read(dir+'/capacity.json'),target,source.retrievedAt),days.get(target)));

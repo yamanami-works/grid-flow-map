@@ -74,29 +74,58 @@ export function session({fetchImpl = fetch, wait = ms => new Promise(r => setTim
   };
 }
 
-/** 1日・1地域分を取得して保存する */
+/**
+ * 1地域の取得を、日付をまたいで1つのセッションで行う関数を作る（2026-12-06 オーナー指示「案Aで進めて」：定期更新の短縮）。
+ * 返す fetchDay(date, out) は、セッションの初回だけログインし、種類（実績・運用容量）ごとの画面の取得もその種類の初回だけ送る。以降の日付は検索だけ（1日5要求→2要求）。
+ * 1日目の要求の順序は1日分の取得と同じ。保存するファイル・取得記録・判定も同じ。
+ * - 日付の取得が失敗したらセッションを捨て、次の日付はログインからやり直す（同じ日付は再試行しない。作り直しの前にも要求の間 intervalMs をあける）。
+ * - 1日あたりの期限 dayTimeoutMs：各要求を送る前に確かめ、超えていたら失敗にする（送信中の要求は session の上限〈60秒・再試行1回〉まで続くので、以前の日付ごとのプロセスの強制終了より弱い）。
+ */
+export function areaFetcher({area = '02', allowEmptyCapacity = false, makeSession = () => session(), wait = ms => new Promise(r => setTimeout(r, ms)),
+  intervalMs = 1000, dayTimeoutMs = 90000, now = Date.now, log = console.log} = {}) {
+  if (!AREAS.includes(area)) throw Error('area must be 01-10');
+  let request = null, opened = new Set(), failedAt = 0;
+  return async function fetchDay(date, out) {
+    if (!/^\d{4}[-/]\d{2}[-/]\d{2}$/.test(date ?? '')) throw Error('date must be YYYY-MM-DD');
+    const day = date.replaceAll('-', '/'), dir = out || 'data/raw/occto-' + day.replaceAll('/', '-');
+    mkdirSync(dir, {recursive: true}); mkdirSync('tmp', {recursive: true});
+    const deadline = now() + dayTimeoutMs;
+    const send = async (...a) => { if (now() > deadline) throw Error(`OCCTO day timeout (${dayTimeoutMs} ms): ${day}`); return request(...a); };
+    try {
+      if (!request) {
+        const gap = failedAt + intervalMs - now(); if (failedAt && gap > 0) await wait(gap);
+        request = makeSession(); opened = new Set();
+        writeFileSync(`tmp/occto-${area}-login.html`, await send(BASE + 'SD/LOGIN_login'));
+      }
+      for (const [kind, code] of KINDS) {
+        if (!opened.has(kind)) { writeFileSync(`tmp/occto-${area}-${kind}-form.html`, await send(`${BASE}SD/${code}C?fwExtention.pathInfo=${code}C&fwExtention.prgbrh=0`, {'fwExtention.pathInfo': 'MENU'})); opened.add(kind); }
+        await queryKind({kind, code, day, area, dir, allowEmptyCapacity, request: send, log});
+      }
+    } catch (e) { request = null; failedAt = now(); throw e; }
+  };
+}
+
+/** 1種類・1日分の検索を送り、応答を保存して判定する */
+async function queryKind({kind, code, day, area, dir, allowEmptyCapacity, request, log}) {
+  const params = {'fwExtention.pathInfo': code + 'C', 'fwExtention.prgbrh': '0', 'fwExtention.formId': code + 'P', 'fwExtention.actionType': 'reference',
+    'fwExtention.actionSubType': 'headerInput', transitionContextKey: 'DEFAULT', tgtNngp: day, areaCdAreaSumNon: area, daPtn: '00', 'table1.dispRowNum': '100', 'table1.startIndex': '0'};
+  if (kind === 'capacity') Object.assign(params, {ysuFlowDnmCd: '7', dispKouhyoData: '2'});
+  const url = `${BASE}SD/${code}C`, bytes = await request(url, params, true), file = join(dir, kind + '.json');
+  writeFileSync(file, bytes);
+  const state = judge(parseBody(bytes), {kind, allowEmptyCapacity});
+  const retrievedAt = new Date().toISOString();
+  if (state === 'empty') {
+    writeFileSync(file + '.source.json', JSON.stringify({url, date: day, area, retrievedAt, format: 'public search response: no data'}, null, 2));
+    log(`capacity: not published (${EMPTY_CAPACITY})`); return;
+  }
+  writeFileSync(file + '.source.json', JSON.stringify({url, date: day, area, retrievedAt, sha256: sha256Upper(bytes), format: 'public search response (same table as CSV)'}, null, 2));
+  log(`${kind}: ${parseBody(bytes).root.bizRoot.table.table1.table1.rows.length} rows`);
+}
+
+/** 1日・1地域分を取得して保存する（CLI。要求の順序は ログイン→画面→検索→画面→検索） */
 export async function fetchOccto({date, area = '02', out, allowEmptyCapacity = false, request = session(), log = console.log}) {
   if (!/^\d{4}[-/]\d{2}[-/]\d{2}$/.test(date ?? '')) throw Error('date must be YYYY-MM-DD');
-  if (!AREAS.includes(area)) throw Error('area must be 01-10');
-  const day = date.replaceAll('-', '/'), dir = out || 'data/raw/occto-' + day.replaceAll('/', '-');
-  mkdirSync(dir, {recursive: true}); mkdirSync('tmp', {recursive: true});
-  writeFileSync(`tmp/occto-${area}-login.html`, await request(BASE + 'SD/LOGIN_login'));
-  for (const [kind, code] of KINDS) {
-    writeFileSync(`tmp/occto-${area}-${kind}-form.html`, await request(`${BASE}SD/${code}C?fwExtention.pathInfo=${code}C&fwExtention.prgbrh=0`, {'fwExtention.pathInfo': 'MENU'}));
-    const params = {'fwExtention.pathInfo': code + 'C', 'fwExtention.prgbrh': '0', 'fwExtention.formId': code + 'P', 'fwExtention.actionType': 'reference',
-      'fwExtention.actionSubType': 'headerInput', transitionContextKey: 'DEFAULT', tgtNngp: day, areaCdAreaSumNon: area, daPtn: '00', 'table1.dispRowNum': '100', 'table1.startIndex': '0'};
-    if (kind === 'capacity') Object.assign(params, {ysuFlowDnmCd: '7', dispKouhyoData: '2'});
-    const url = `${BASE}SD/${code}C`, bytes = await request(url, params, true), file = join(dir, kind + '.json');
-    writeFileSync(file, bytes);
-    const state = judge(parseBody(bytes), {kind, allowEmptyCapacity});
-    const retrievedAt = new Date().toISOString();
-    if (state === 'empty') {
-      writeFileSync(file + '.source.json', JSON.stringify({url, date: day, area, retrievedAt, format: 'public search response: no data'}, null, 2));
-      log(`capacity: not published (${EMPTY_CAPACITY})`); continue;
-    }
-    writeFileSync(file + '.source.json', JSON.stringify({url, date: day, area, retrievedAt, sha256: sha256Upper(bytes), format: 'public search response (same table as CSV)'}, null, 2));
-    log(`${kind}: ${parseBody(bytes).root.bizRoot.table.table1.table1.rows.length} rows`);
-  }
+  await areaFetcher({area, allowEmptyCapacity, makeSession: () => request, dayTimeoutMs: Infinity, log})(date, out);
 }
 
 if (process.argv[1]?.endsWith('fetch-occto.mjs')) {

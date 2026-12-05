@@ -1,6 +1,7 @@
 import {readdir,readFile,rename,writeFile,mkdir,open,unlink} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {windowDates,refreshTargets,checkRegression,publishFile,refreshDays,keepCapacities} from './occto-publication.mjs';
+import {areaFetcher} from './fetch-occto.mjs';
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(new Date());
 async function history(end){
  const allowed=new Set(windowDates(end));
@@ -14,11 +15,13 @@ async function publish(){
 }
 async function refresh(){
  const end=today(),existing=await history(end);
+ // 日付をまたいで1つのセッションで取る（ログインは1回、1日の期限180秒。--watch でも実行ごとに作り直す。2026-12-06 定期更新の短縮）
+ const fetchDay=areaFetcher({area:'02',allowEmptyCapacity:true,dayTimeoutMs:180000});
  // 今日・前日と、直近30日のうち取得が最も古い2日（手元にない日が先）を取る。ほかの地域・連系線と同じ（2026-11-01 オーナー指示、保留48）
  // 今日と前日の失敗は失敗にし（他の地域と同じ。前日は値が出そろう最初の日）、ほかの日の失敗は飛ばす（2026-10-31 公開残件3-A、保留40 オーナー承認）。飛ばした日は状態（tmp/occto-status.json の skipped）に残す
  return refreshDays(refreshTargets(end,existing).reverse(),async date=>{
   // 運用容量がOCCTO側で未公表（YA000010SW）の日は実績だけ使う。その日に前に取れた運用容量は残す（2026-10-30 オーナー承認 保留33）
-  execFileSync(process.execPath,['scripts/fetch-occto.mjs',date,'--allow-empty-capacity'],{stdio:'inherit',windowsHide:true,timeout:180000});
+  await fetchDay(date);
   const file=`public/data/occto/${date}.json`,prev=existing.find(d=>d.date===date);
   // 線の ID は運用容量の行から決めるので、容量が空でも ID が変わらないよう、その日（なければ直近の日）の容量の入ったファイルを渡す
   // 窓の中のどの日も容量が空なら渡すファイルがなく ID が occto-i になるが、そのときは checkRegression で止まる（想定どおり）
