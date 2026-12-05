@@ -4,8 +4,7 @@
 name: publish
 
 on:
-  schedule:
-    - cron: '7,37 * * * *'   # 30分ごと。混む毎時0分・30分を避ける
+  # 起動は外部のスケジューラからの手動実行（30分ごと）と main への push だけ（docs/RULES.md 5節「自動配置」）
   # 手動実行は入力なし。前回分なしでの作り直しは docs/RULES.md 5節「自動配置」の手順で行う（2026-12-05）
   workflow_dispatch:
   push:

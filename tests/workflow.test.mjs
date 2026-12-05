@@ -9,8 +9,9 @@ const yml = readFileSync('.github/workflows/publish.yml', 'utf8').replace(/\r\n/
 const job = name => { const m = yml.match(new RegExp(String.raw`\n  ${name}:\n([\s\S]*?)(?=\n  [a-z-]+:\n|$)`)); assert.ok(m, name); return m[1]; };
 const build = job('build'), deploy = job('deploy'), freshness = job('freshness');
 
-test('起動：30分ごと・手動（入力なし）・main への push だけ。pull_request_target は使わない', () => {
-  assert.match(yml, /\n {4}- cron: '7,37 \* \* \* \*'/);
+test('起動：手動（入力なし）・main への push だけ。schedule・pull_request_target は使わない', () => {
+  const on = yml.match(/\non:\n([\s\S]*?)\n\S/)[1];
+  assert.ok(!/^ {2}schedule:/m.test(on) && !/- cron:/.test(yml), 'schedule を持たない');
   assert.match(yml, /\n  workflow_dispatch:\n  push:\n/);
   assert.match(yml, /\n  push:\n {4}branches: \[main\]\n/);
   assert.ok(!/pull_request/.test(yml));
@@ -95,9 +96,9 @@ test('配置は build の後、main のときだけ、github-pages 環境で。d
   assert.ok(!/\brun:/.test(deploy));
 });
 
-test('起動条件はちょうど3つ。run の中で ${{ }} を使わない（式の注入を防ぐ。値は env を通す）', () => {
+test('起動条件はちょうど2つ。run の中で ${{ }} を使わない（式の注入を防ぐ。値は env を通す）', () => {
   const on = yml.match(/\non:\n([\s\S]*?)\n\S/)[1];
-  assert.deepEqual([...on.matchAll(/^ {2}([a-z_]+):/gm)].map(m => m[1]), ['schedule', 'workflow_dispatch', 'push']);
+  assert.deepEqual([...on.matchAll(/^ {2}([a-z_]+):/gm)].map(m => m[1]), ['workflow_dispatch', 'push']);
   const runs = [...yml.matchAll(/^ {6}(?:- | {2})run: (\|\n(?:\s{10}.*\n?)+|.*)/gm)].map(m => m[1]);
   assert.ok(runs.length >= 8);
   assert.equal(runs.length, (yml.match(/^\s*(- )?run:/gm) ?? []).length, 'run の行をすべて調べる');
