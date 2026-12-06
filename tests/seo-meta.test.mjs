@@ -10,6 +10,7 @@ const siteUrls = [...yml.matchAll(/\n\s+SITE_URL: (\S+)\r?\n/g)].map(m => m[1]);
 const attr = (html, re) => { const all = [...html.matchAll(re)].map(m => m[1]); assert.equal(all.length, 1, String(re)); return all[0]; };
 const canonical = html => attr(html, /<link\s+rel="canonical"\s+href="([^"]*)"/g);
 const og = (html, p) => attr(html, new RegExp(`<meta\\s+property="og:${p}"\\s+content="([^"]*)"`, 'g'));
+const tw = (html, p) => attr(html, new RegExp(`<meta\\s+name="twitter:${p}"\\s+content="([^"]*)"`, 'g'));
 const title = html => attr(html, /<title>([^<]*)<\/title>/g);
 const description = html => attr(html, /<meta\s+name="description"\s+content="([^"]*)"/g);
 // Search Console の所有確認（HTML タグ方式）。公開ページに置く前提の値。消すと確認が外れる
@@ -23,6 +24,9 @@ function checkHead(html) {
   assert.equal(og(html, 'description'), description(html));
   assert.equal(og(html, 'type'), 'website');
   assert.equal(attr(html, /<meta\s+name="twitter:card"\s+content="([^"]*)"/g), 'summary_large_image');
+  // X 用（2026-12-06）：og と同じ値をそれぞれ1つだけ
+  for (const p of ['title', 'description', 'image', 'image:alt']) assert.equal(tw(html, p), og(html, p), 'twitter:' + p);
+  assert.equal(tw(html, 'image'), siteUrls[0] + 'assets/og-image.png');
   assert.equal(og(html, 'image'), siteUrls[0] + 'assets/og-image.png');
   assert.equal(og(html, 'image:width'), '1200');
   assert.equal(og(html, 'image:height'), '630');
