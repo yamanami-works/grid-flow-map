@@ -51,7 +51,10 @@ for(const date of dates){
  if(!rawDates.includes(date)){if(prev.has(date))days.push(prev.get(date));continue;}
  const times=Array.from({length:48},(_,i)=>`${date}T${String(i>>1).padStart(2,'0')}:${i%2?'30':'00'}:00`);
  const lines=[],capacities=[];let retrievedAt='';
- const src=existsSync(`data/raw/occto-tie-${date}/source.json`)?rd(`data/raw/occto-tie-${date}/source.json`).files:[];retrievedAt=src.map(f=>f.retrievedAt).sort().at(-1)??'';
+ const src=existsSync(`data/raw/occto-tie-${date}/source.json`)?rd(`data/raw/occto-tie-${date}/source.json`).files:[];retrievedAt=src.map(f=>f.retrievedAt).filter(Boolean).sort().at(-1)??'';
+ // 更新日時と確認した時刻（2026-12-06 案E。scripts/tie-merge.mjs）：更新日時は CSV があるコードだけ、確認した時刻は全項目の新しい方（更新日時が同じで省いた線を含む）
+ // 更新日時は外部（OCCTO）の文字列で公開の tie-flow.json に入るので、決まった形のものだけを入れる（形が違えば入れず、その線は次回も省かない）。画面に出すときはエスケープする
+ const meta={updated:Object.fromEntries(src.filter(f=>/^\d{4}年\d{2}月\d{2}日 \d{2}時\d{2}分更新$/.test(f.updated??'')&&existsSync(`data/raw/occto-tie-${date}/${f.code}.csv`)).map(f=>[f.code,f.updated])),checkedAt:src.map(f=>f.checkedAt).filter(Boolean).sort().at(-1)};
  for(const [code,name,kv,from,to,note] of LINES){const rows=csv(date,code);if(!rows)continue;const values=half(rows,'mw');if(values.every(v=>v==null))continue;
   lines.push({id:`tie-${code}-${name}`,name,voltageKV:kv,from,to,note,values});
   // 容量は運用容量の時刻別（30分値、capacityValues）を分母に使う。capacityMW は日中央値（向き別、表示用の代表値）
@@ -67,7 +70,7 @@ for(const date of dates){
  if(y.some(v=>v!=null))lines.push({id:'tie-06-越前嶺南線',name:'越前嶺南線',voltageKV:500,from:'越前変電所',to:'嶺南変電所',values:y,
   note:'推定：OCCTOは越前嶺南線を個別に公表しない。関西フェンス（中部・北陸→関西の合計、OCCTO連系線潮流実績）から三重東近江線の推定値を引いた値。正方向＝北陸→関西。'});
  const day=mergeTieDay(prev.get(date),lines.length?{date,retrievedAt,sourceUrl:'https://occtonet3.occto.or.jp/public/dfw/RP11/OCCTO/SD/LOGIN_login',attribution:'出典：OCCTO系統情報サービス（連系線潮流実績）。30分平均・三重東近江線と越前嶺南線の推定は本アプリで加工。',
-  actual:{times,originalTimes:times.map(t=>t.replace('T',' ')),lines},capacities}:null,code=>code!=='04'&&code!=='06'&&existsSync(`data/raw/occto-tie-${date}/${code}.csv`)); // 推定の2線（04・06）は CSV から作らないので、作れなかったときは前回分を残す
+  actual:{times,originalTimes:times.map(t=>t.replace('T',' ')),lines},capacities}:null,code=>code!=='04'&&code!=='06'&&existsSync(`data/raw/occto-tie-${date}/${code}.csv`),meta); // 推定の2線（04・06）は CSV から作らないので、作れなかったときは前回分を残す
  if(day)days.push(day);
 }
 // 北本直流幹線は OSM で複数の線分（陸上の区間・海底区間（表示名はどちらも北本直流幹線、海底区間の OSM名 HVDC Hokkaido-Honschu）・無名の線分）に分かれる（public/data/tohoku-dc-osm.json）。画面で同じ経路として扱う対応表

@@ -38,3 +38,20 @@ test('作り直す日の候補：原本の日と前回の日を合わせた新�
   const dates = tieDates(['2026-11-01', '2026-10-31'], prevDays);
   assert.equal(dates.length, 30); assert.equal(dates[0], '2026-11-01'); assert.equal(dates.at(-1), '2026-10-03');
 });
+// 2026-12-06 案E：更新日時（sourceUpdated）と確かめた時刻（checkedAt）の引き継ぎ
+test('sourceUpdated は値に使った CSV のコードだけ今回の値にし、ほかは前回を残す。checkedAt は新しい方', () => {
+  const p = {...prev, sourceUpdated: {'10': 'p10', '09': 'p09'}, checkedAt: '2026-12-01T00:00:00Z'};
+  const m = mergeTieDay(p, day([line('tie-09-本四連系線', 9)], [], 'new'), code => code === '09', {updated: {'09': 'n09'}, checkedAt: '2026-12-06T00:00:00Z'});
+  assert.deepEqual(m.sourceUpdated, {'10': 'p10', '09': 'n09'});
+  assert.equal(m.checkedAt, '2026-12-06T00:00:00Z');
+  assert.equal(mergeTieDay(p, day([line('tie-09-本四連系線', 9)], [], 'new'), () => true, {checkedAt: '2026-11-01T00:00:00Z'}).checkedAt, '2026-12-01T00:00:00Z', '古い時刻では戻さない');
+});
+test('作り直した線が0本で前回の日を使うときは、checkedAt だけ進め、前回の値に新しい更新日時を付けない', () => {
+  const p = {...prev, sourceUpdated: {'10': 'p10'}, checkedAt: '2026-12-01T00:00:00Z'};
+  const m = mergeTieDay(p, null, () => true, {updated: {'10': 'n10'}, checkedAt: '2026-12-06T00:00:00Z'});
+  assert.deepEqual(m.sourceUpdated, {'10': 'p10'});
+  assert.equal(m.checkedAt, '2026-12-06T00:00:00Z');
+  assert.deepEqual(m.actual, p.actual);
+  const fresh = mergeTieDay(undefined, day([line('tie-10-関門連系線', 1)], [], 'new'), () => true, {updated: {'10': 'n10'}, checkedAt: 'c'});
+  assert.deepEqual([fresh.sourceUpdated, fresh.checkedAt], [{'10': 'n10'}, 'c']);
+});
