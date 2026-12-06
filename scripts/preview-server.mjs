@@ -7,11 +7,12 @@ import { resolve, extname, sep } from 'node:path';
 import {isProtectedPath,authorizeProtectedRequest} from './publication-policy.mjs';
 import {liveDataMiddleware} from './live-data.mjs';
 
-export async function createPreviewServer({root:directory,username='grid',password,expires,loginLimit=30,liveRoot,miyagiValidationFile,hokkaidoValidation=false,tokyoValidation=false,chubuValidation=false,hokurikuValidation=false,kansaiValidation=false,chugokuValidation=false,shikokuValidation=false,kyushuValidation=false}) {
+export async function createPreviewServer({root:directory,username='grid',password,expires,loginLimit=30,liveRoot,miyagiValidationFile,hokkaidoValidation=false,tokyoValidation=false,chubuValidation=false,hokurikuValidation=false,kansaiValidation=false,chugokuValidation=false,shikokuValidation=false,kyushuValidation=false,liveRefresh=true}) {
 // Explicit operator opt-in; login is not a purchased entitlement. No directory route.
 const miyagiValidation=miyagiValidationFile?await readFile(miyagiValidationFile):null;
 if(miyagiValidation)validatePilot(JSON.parse(miyagiValidation),createHash('sha256').update(miyagiValidation).digest('hex'));
-const liveData=liveRoot?liveDataMiddleware(liveRoot):null;
+// liveRefresh:false：状態・潮流を読まれても更新（scripts/update-*.mjs）を裏で始めない。テスト用（テストが本物の取得を起動し、CI で検証後のデータを書き換えていた。2026-12-06）
+const liveData=liveRoot?(liveRefresh?liveDataMiddleware(liveRoot):liveDataMiddleware(liveRoot,async()=>{},false)):null;
 const root=await realpath(directory);
 const catalog=JSON.parse(await readFile(resolve(root,'data/catalog.json'),'utf8'));
 const allowed=new Set(['/index.html','/data/catalog.json','/data/connection-gaps.json','/data/LICENSE.txt']);

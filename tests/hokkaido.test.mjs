@@ -18,9 +18,9 @@ test('Hokkaido imports zero and missing without positional capacity join or gues
 });
 test('Hokkaido data is public catalog data behind the preview login (2026-10-03: all 10 regions published); originals and backups stay blocked',async t=>{
  const root=await mkdtemp(join(tmpdir(),'grid-hokkaido-'));await mkdir(join(root,'data'));await mkdir(join(root,'assets'));await writeFile(join(root,'data/catalog.json'),'{"datasets":[]}');await writeFile(join(root,'index.html'),'app');
- const s=await createPreviewServer({root,password:'test-only',expires:Date.now()+60000,liveRoot:resolve('.')});await new Promise(r=>s.listen(0,'127.0.0.1',r));t.after(()=>{s.closeAllConnections();s.close();});
+ const s=await createPreviewServer({root,password:'test-only',expires:Date.now()+60000,liveRoot:resolve('.'),liveRefresh:false});await new Promise(r=>s.listen(0,'127.0.0.1',r));t.after(()=>{s.closeAllConnections();s.close();});
  const url='http://127.0.0.1:'+s.address().port,headers={Authorization:'Basic '+Buffer.from('grid:test-only').toString('base64')};
- // 潮流（*-flow.json）は読むと更新が走るので、ここでは線・設備と状態だけを確かめる
+ // ここでは線・設備と状態だけを確かめる（liveRefresh:false なので、状態を読んでも本物の更新は起動しない。2026-12-06）
  for(const p of ['/data/hokkaido-hokuto.json','/data/hokkaido-status.json']){assert.equal((await fetch(url+p)).status,401);assert.equal((await fetch(url+p,{headers})).status,200,p);}
  for(const p of ['/validation/hokkaido-hokuto.json','/public/data/hokkaido-hokuto.json','/data/hokkaido-flow.json.previous','/data/raw/occto-hokkaido-2026-09-26/actual.json','/config/hokkaido-approval.json','/backups/','/tmp/private-preview-access.json'])assert.equal((await fetch(url+p,{headers})).status,404,p);
 });

@@ -34,7 +34,7 @@ test('live canonical data and update status remain behind preview authentication
  const root=await mkdtemp(join(tmpdir(),'grid-auth-live-'));
  await mkdir(join(root,'public/data'),{recursive:true});await mkdir(join(root,'build/assets'),{recursive:true});await mkdir(join(root,'build/data'));
  const manifest='{"datasets":[]}';await writeFile(join(root,'public/data/catalog.json'),manifest);await writeFile(join(root,'build/data/catalog.json'),manifest);
- const server=await createPreviewServer({root:join(root,'build'),liveRoot:root,password:'test',expires:Date.now()+60000});
+ const server=await createPreviewServer({root:join(root,'build'),liveRoot:root,liveRefresh:false,password:'test',expires:Date.now()+60000});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>{server.closeAllConnections();server.close();});
  const base=`http://127.0.0.1:${server.address().port}`;
  for(const path of ['/data/catalog.json','/data/occto-status.json']){
@@ -56,4 +56,44 @@ test('vite.config wraps the data middleware with localHostOnly in both dev and p
  assert.ok(s.includes('configureServer(server){server.middlewares.use(localHostOnly(liveDataMiddleware('),'dev');
  assert.ok(s.includes('configurePreviewServer(server){server.middlewares.use(localHostOnly(liveDataMiddleware('),'preview');
  assert.ok(!s.includes('use(liveDataMiddleware('),'包まない use が残っていない');
+});
+
+// 2026-12-06：テストが本物の更新（scripts/update-*.mjs）を裏で起動し、CI で npm test が約8分半かかり、検証後の潮流を書き換えていた。
+// liveRefresh:false では状態・潮流を読まれても更新を始めないこと（比較として既定の true では始まること）を、偽の update-tokyo.mjs の印で確かめる
+async function fakeLiveRoot(){
+ const root=await mkdtemp(join(tmpdir(),'grid-refresh-'));
+ await mkdir(join(root,'public/data'),{recursive:true});await mkdir(join(root,'tmp'));await mkdir(join(root,'scripts'));
+ await mkdir(join(root,'build/assets'),{recursive:true});await mkdir(join(root,'build/data'));
+ const manifest=JSON.stringify({datasets:[{access:'public',url:'./data/tokyo-flow.json'}]});
+ await writeFile(join(root,'public/data/catalog.json'),manifest);await writeFile(join(root,'build/data/catalog.json'),manifest);
+ await writeFile(join(root,'public/data/tokyo-flow.json'),'{"days":[]}');
+ await writeFile(join(root,'scripts/update-tokyo.mjs'),"import {writeFileSync} from 'node:fs';writeFileSync('tmp/marker','started');");
+ return root;
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function readWith(liveRefresh,t){
+ const root=await fakeLiveRoot();
+ const server=await createPreviewServer({root:join(root,'build'),liveRoot:root,liveRefresh,password:'test',expires:Date.now()+60000});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>{server.closeAllConnections();server.close();});
+ const base=`http://127.0.0.1:${server.address().port}`,headers={authorization:'Basic '+Buffer.from('grid:test').toString('base64')};
+ for(const path of ['/data/tokyo-status.json','/data/tokyo-flow.json'])assert.equal((await fetch(base+path,{headers})).status,200,path);
+ return join(root,'tmp/marker');
+}
+const exists=p=>{try{readFileSync(p);return true;}catch{return false;}};
+test('liveRefresh:false では状態・潮流を読んでも更新を裏で始めない（既定の true では始まる）',async t=>{
+ const off=await readWith(false,t);await sleep(1000);
+ assert.equal(exists(off),false,'false では更新の処理が起動しない');
+ const on=await readWith(true,t);
+ for(let i=0;i<50&&!exists(on);i++)await sleep(100);
+ assert.equal(exists(on),true,'比較：既定では起動する（検査が働いていることの確認）');
+ assert.equal(exists(off),false,'true 側が起動し終えた後も、false 側は起動していない（遅い環境でも確かめる）');
+});
+test('tests/ で createPreviewServer に liveRoot を渡す呼び出しには、必ず liveRefresh を指定する（本物の更新を起動しない）',async()=>{
+ // 検査するのは createPreviewServer({…}) と引数を直接書いた形だけ（引数を変数で渡す・{} を入れ子にする書き方は見落とすので使わない）
+ const {readdirSync}=await import('node:fs');
+ const calls=readdirSync('tests').filter(f=>/\.test\.(mjs|ts)$/.test(f)).flatMap(f=>(readFileSync(join('tests',f),'utf8').match(/createPreviewServer\(\{[^}]*\}/g)??[]).map(c=>[f,c]));
+ const withLive=calls.filter(([,c])=>/liveRoot\s*:/.test(c));
+ assert.ok(withLive.length>=3,'liveRoot 付きの呼び出しが見つかる');
+ // 偽の更新で比べる readWith だけは変数 liveRefresh を渡す（一時フォルダーの偽の update-tokyo.mjs なので本物は起動しない）
+ for(const [f,c] of withLive)assert.ok(/liveRefresh\s*:\s*false/.test(c)||(f==='live-data.test.mjs'&&/liveRefresh,/.test(c)&&/liveRoot:root/.test(c)),f+'：liveRoot を渡すなら liveRefresh:false を付ける：'+c.slice(0,80));
 });
