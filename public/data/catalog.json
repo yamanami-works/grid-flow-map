@@ -130,7 +130,7 @@
       "sourceIds": [
         "osm"
       ],
-      "version": "3059e7d16674"
+      "version": "c6afd0baea30"
     },
     {
       "id": "chubu-trunk",
@@ -449,7 +449,7 @@
       "sourceIds": [
         "tso-capacity"
       ],
-      "version": "60b394893075"
+      "version": "210bcc0e5533"
     },
     {
       "id": "line-capacity",

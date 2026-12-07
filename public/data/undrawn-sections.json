@@ -1,6 +1,6 @@
 {
  "schemaVersion": 1,
- "generatedAt": "2026-11-16T15:00:21.684Z",
+ "generatedAt": "2026-11-23T01:18:24.493Z",
  "basis": "各社の系統空容量一覧（送電線）の基幹電圧の行のうち、地図に描いていないもの。2026-10-04時点。",
  "counts": {
   "hokkaido": {
@@ -17,7 +17,7 @@
   },
   "chubu": {
    "published": 103,
-   "undrawn": 4
+   "undrawn": 3
   },
   "hokuriku": {
    "published": 15,
@@ -430,16 +430,6 @@
    "direction": "東北幹線分岐→発電所",
    "reason": "OSMで線名・経路が分からず、端点の設備からもたどれない",
    "source": "東北電力ネットワーク 系統空容量（基幹系統）"
-  },
-  {
-   "region": "chubu",
-   "no": "",
-   "name": "新信濃分岐",
-   "voltageKV": 275,
-   "circuits": "",
-   "direction": "",
-   "reason": "OSMで線名・経路が分からず、端点の設備からもたどれない",
-   "source": "中部電力パワーグリッド 系統空容量・予想潮流マッピング"
   },
   {
    "region": "chubu",

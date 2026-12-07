@@ -8,17 +8,20 @@ import {uniqueAssets} from '../src/regions.ts';
 const read=(p:string)=>JSON.parse(readFileSync('public/data/'+p,'utf8'));
 const L=(f:string)=>read(f).lines;
 const tie=read('tie-flow.json');
-const fullDay=(t:any)=>t.days.find((d:any)=>d.actual.lines.length>=13)??t.days[0];
+const fullDay=(t:any)=>t.days.find((d:any)=>d.actual.lines.length>=11)??t.days[0]; // 11行（2026-12-07 保留166 で東清水FC・新信濃FC の行を外した。それまで13行）
 const records=fullDay(tie).actual.lines;
 const dc=L('tohoku-dc-osm.json');for(const l of dc)if(tie.lineAliases[l.id])l.flowNames=tie.lineAliases[l.id];
 const tohoku=L('tohoku-trunk.json'),base=[...tohoku,...dc.filter((l:any)=>!tohoku.some((o:any)=>o.id===l.id))];
 const tokyo=L('tokyo-trunk.json'),chubu=L('chubu-trunk.json');
-const FC=['tokyo-fc-shinshinano-60hz','tokyo-fc-hida-shinano-dc','tokyo-fc-higashishimizu-60hz'];
+const FC=['tokyo-fc-shinshinano-60hz','tokyo-fc-hida-shinano-dc'];
 const national=uniqueAssets([...withoutTokyoOverlap(base,tokyo),...L('hokkaido-hokuto.json'),...withoutTokyoOverlap(tokyo,chubu,new Set(FC)),...chubu,...['hokuriku','kansai','chugoku','shikoku','kyushu'].flatMap(r=>L(r+'-trunk.json'))]);
 const tieLines=recordLines(national,records);
-test('連系線の全行に、全国・連系線の表示で潮流の経路が作れる（北本・新信濃FC・東清水FC を含む）',()=>{
- assert.ok(records.length>=13,'連系線の行がそろった日がある');
- for(const name of ['北本直流幹線','新信濃FC 中部側連系線（OSM無名）','東清水FC 中部側連系線（OSM無名）'])assert.ok(records.some((r:any)=>r.name===name),name+' の行がある');
+test('連系線の全行に、全国・連系線の表示で潮流の経路が作れる（北本を含む。東清水FC の線は重複で外し、新信濃FC の行はなくした。2026-12-07）',()=>{
+ assert.ok(records.length>=11,'連系線の行がそろった日がある');
+ for(const name of ['北本直流幹線','飛騨信濃直流幹線'])assert.ok(records.some((r:any)=>r.name===name),name+' の行がある');
+ // 周波数変換設備（行03）は4変換所の合計なので飛騨信濃直流幹線にだけ当てる。新信濃FC 中部側連系線の行はない（2026-12-07 保留166）
+ assert.deepEqual(records.filter((r:any)=>r.id.startsWith('tie-03-')).map((r:any)=>r.name),['飛騨信濃直流幹線']);
+ for(const d of tie.days){assert.ok(!d.actual.lines.some((r:any)=>/新信濃FC|東清水FC/.test(r.name)),d.date);assert.ok(!d.capacities.some((c:any)=>/新信濃FC|東清水FC/.test(c.id)),d.date);}
  for(const r of records){
   assert.ok(referenceFlowPath(r,national,false),'全国：'+r.name);
   assert.ok(referenceFlowPath(r,tieLines,false),'連系線：'+r.name);
@@ -38,4 +41,15 @@ test('周波数変換設備の中部側の線は、全国の表示でも削ら�
  const chubuView=uniqueAssets([...chubu,...tokyo.filter((l:any)=>FC.includes(l.id))]);
  for(const id of FC)assert.deepEqual(national.find((l:any)=>l.id===id)?.paths,tokyo.find((l:any)=>l.id===id).paths,id);
  for(const r of records.filter((r:any)=>r.id.startsWith('tie-03-')))assert.deepEqual(flowBranches(r,national),flowBranches(r,chubuView),r.name);
+});
+// 2026-12-07 オーナー指示（保留166）「連系線の表示には東清水変換所のみを表示」「佐久間周波数変換所も同様（周波数変換所を連系線とみなす）」
+test('連系線の表示に、東清水変電所（周波数変換所）と佐久間周波数変換所を設備だけ出す（値は当てない）',()=>{
+ const src=readFileSync('src/real.ts','utf8');
+ const ids=[...src.match(/const FC_TIE_FACILITIES[^;]*/)![0].matchAll(/'(osm-[^']+)'/g)].map(m=>m[1]);
+ const fac=uniqueAssets([...read('tokyo-trunk.json').facilities,...read('chubu-trunk.json').facilities]);
+ assert.deepEqual(ids.map(id=>fac.find((f:any)=>f.id===id)?.name).sort(),['佐久間周波数変換所','東清水変電所'].sort());
+ for(const id of ids)assert.equal(fac.find((f:any)=>f.id===id).kind,'converter');
+ assert.ok(src.includes('FC_TIE_FACILITIES.has(f.id)'),'tieView で使う');
+ // 連系線の行・線に東清水FC の線はない
+ assert.ok(!records.some((r:any)=>/東清水FC/.test(r.name)));assert.ok(!national.some((l:any)=>l.id==='tokyo-fc-higashishimizu-60hz'));
 });

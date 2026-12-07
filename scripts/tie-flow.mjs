@@ -33,9 +33,9 @@ const LINES=[
  ['01','北斗今別直流幹線（新北本連系）',250,'北斗変換所','今別変換所','OCCTO連系線潮流実績「北海道・本州間電力連系設備」（北本・北斗今別の2設備の合計）。正方向＝北海道→東北。2線それぞれに合計値を表示。'],
  // 相馬双葉幹線は 2026-06-30 から南いわき開閉所ではなく東京PG 福島幹線山線 No.10 につながる（2026-11-05 保留78）。終点は設備のない「分岐点」（src/flow-path.ts）
  ['02','相馬双葉幹線',500,'南相馬変電所','分岐点','OCCTO連系線潮流実績（相馬双葉幹線）。正方向＝東北→東京。'],
- ['03','新信濃FC 中部側連系線（OSM無名）',275,'新信濃変電所','中信変電所','OCCTO連系線潮流実績「周波数変換設備」（新信濃・飛騨信濃・佐久間・東清水の合計）。正方向＝東京→中部。新信濃・飛騨信濃・東清水の3線に合計値を表示（佐久間は地図の線で50Hz側・60Hz側を分けられないため表示しない）。'],
- ['03','飛騨信濃直流幹線',200,'新信濃変電所','飛騨変換所','OCCTO連系線潮流実績「周波数変換設備」（新信濃・飛騨信濃・佐久間・東清水の合計）。正方向＝東京→中部。新信濃・飛騨信濃・東清水の3線に合計値を表示。'],
- ['03','東清水FC 中部側連系線（OSM無名）',275,'東清水変電所','駿河変電所','OCCTO連系線潮流実績「周波数変換設備」（新信濃・飛騨信濃・佐久間・東清水の合計）。正方向＝東京→中部。新信濃・飛騨信濃・東清水の3線に合計値を表示。'],
+// 新信濃FC 中部側連系線は行03を当てない（2026-12-07 オーナー指示 保留166：4変換所の合計を1本の交流線の値として出していたため。線は地図に残し、潮流は未収録）。周波数変換設備の合計は飛騨信濃直流幹線にだけ表示する
+ ['03','飛騨信濃直流幹線',200,'新信濃変電所','飛騨変換所','OCCTO連系線潮流実績「周波数変換設備」の値。潮流・運用容量とも新信濃・飛騨信濃・佐久間・東清水の4変換所の合計で、飛騨信濃直流幹線だけの値ではない。正方向＝東京→中部。地図では飛騨信濃直流幹線にだけ表示し、新信濃分岐（新信濃の中部側の交流線）には当てない。佐久間・東清水は変換所だけを表示。'],
+// 東清水FC 中部側連系線は外した（2026-12-07 オーナー承認 保留166：中部の駿河東清水線と同じ線の重複）。佐久間・東清水は連系線の表示に変換所だけを出す（src/real.ts の tieView）
  ['10','関門連系線',500,'新山口変電所','北九州変電所','OCCTO連系線潮流実績（関門連系線）。正方向＝中国→九州。'],
  ['09','本四連系線',500,'東岡山変電所','讃岐変電所','OCCTO連系線潮流実績（本四連系線）。正方向＝中国→四国。'],
  ['08','阿南紀北直流幹線',250,'紀北変換所','阿南変換所','OCCTO連系線潮流実績（阿南紀北直流幹線）。正方向＝関西→四国。'],
@@ -76,7 +76,10 @@ for(const date of dates){
 // 北本直流幹線は OSM で複数の線分（陸上の区間・海底区間（表示名はどちらも北本直流幹線、海底区間の OSM名 HVDC Hokkaido-Honschu）・無名の線分）に分かれる（public/data/tohoku-dc-osm.json）。画面で同じ経路として扱う対応表
 const lineAliases={'osm-244040213-250':['北本直流幹線'],'osm-797840188-250':['北本直流幹線'],'osm-797840190-250':['北本直流幹線'],'osm-797840191-250':['北本直流幹線']};
 // 前回分から引き継いだ日（mergeTieDay・restore-flows）の起点・終点も、上の表にそろえる（相馬双葉幹線の終点の変更、2026-11-05 保留78）。全連系線に当てるが、相馬双葉幹線以外は表と同じ値で上書きするだけ
-for(const d of days){for(const l of d.actual?.lines??[]){const row=LINES.find(([code,name])=>l.id===`tie-${code}-${name}`);if(row){l.from=row[3];l.to=row[4];}}
+// 外した線（RETIRED）の行と容量は、前回分から引き継いだ日からも除く。周波数変換設備（03）の注記は表にそろえる（2026-12-07 保留166）
+const RETIRED=['tie-03-東清水FC 中部側連系線（OSM無名）','tie-03-新信濃FC 中部側連系線（OSM無名）'];
+for(const d of days){if(d.actual)d.actual.lines=d.actual.lines.filter(l=>!RETIRED.includes(l.id));if(d.capacities)d.capacities=d.capacities.filter(c=>!RETIRED.some(id=>c.id.startsWith(id.replace(/^tie-/,'tie-cap-')+'-')));}
+for(const d of days){for(const l of d.actual?.lines??[]){const row=LINES.find(([code,name])=>l.id===`tie-${code}-${name}`);if(row){l.from=row[3];l.to=row[4];if(row[0]==='03')l.note=row[5];}}
  for(const c of d.capacities??[]){const row=LINES.find(([code,name])=>c.id.startsWith(`tie-cap-${code}-${name}-`));if(row){const f=c.id.endsWith('-f');c.from=f?row[3]:row[4];c.to=f?row[4]:row[3];}}}
 writeFileSync('public/data/tie-flow.json',JSON.stringify({schemaVersion:1,days,lineAliases,updatedAt:new Date().toISOString()})+'\n');
 // 画面用の分割（各地域の潮流と同じ形。scripts/flow-split.mjs、2026-10-10）

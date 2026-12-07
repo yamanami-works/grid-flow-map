@@ -28,16 +28,17 @@ test('tie flow file: OCCTO rows map onto the tie lines of each end area; loop li
  for(const n of ['三重東近江線','越前嶺南線']){const l=day.actual.lines.find((x:any)=>x.name===n);if(l)assert.match(l.note,/^推定/);}
  assert.ok(day.actual.lines.some((l:any)=>l.name==='関門連系線'));
 });
-test('eastern ties: 北海道・本州間 on 北本 (OSM split into several ways, joined by lineAliases) and 北斗今別, 相馬双葉幹線 in Tokyo, frequency converters on 3 lines',async()=>{
+test('eastern ties: 北海道・本州間 on 北本 (OSM split into several ways, joined by lineAliases) and 北斗今別, 相馬双葉幹線 in Tokyo, frequency converters on 飛騨信濃直流幹線 only (東清水FC 中部側連系線 removed as a duplicate of 駿河東清水線; 新信濃FC 中部側連系線 carries no flow, 2026-12-07)',async()=>{
  const {referenceFlowPath}=await import('../src/flow-path.ts');
  const t=read('public/data/tie-flow.json');const day=fullDay(t);const row=(n:string)=>day.actual.lines.find((l:any)=>l.name===n);
  const dc=read('public/data/tohoku-dc-osm.json');for(const l of dc.lines)if(t.lineAliases[l.id])l.flowNames=t.lineAliases[l.id];
  for(const n of ['北本直流幹線','北斗今別直流幹線（新北本連系）'])assert.ok(referenceFlowPath(row(n),dc.lines,false),n);
  const tk=read('public/data/tokyo-trunk.json');
- for(const n of ['相馬双葉幹線','新信濃FC 中部側連系線（OSM無名）','飛騨信濃直流幹線','東清水FC 中部側連系線（OSM無名）'])assert.ok(referenceFlowPath(row(n),tk.lines,false),n);
+ for(const n of ['相馬双葉幹線','飛騨信濃直流幹線'])assert.ok(referenceFlowPath(row(n),tk.lines,false),n);
+ assert.ok(!day.actual.lines.some((l:any)=>/東清水FC|新信濃FC/.test(l.name)),'東清水FC・新信濃FC の行は外した（保留166）');
  // 相馬双葉幹線は 2026-06-30 から南いわき開閉所ではなく福島幹線山線 No.10（設備のない分岐点）につながる（2026-11-05 保留78）
  assert.deepEqual(tk.lines.find((l:any)=>l.name==='相馬双葉幹線').connections.map((c:any)=>c.facilities[0]?.name??c.status),['南相馬変電所','shared-node']);
- assert.match(row('飛騨信濃直流幹線').note,/合計/);
+ assert.match(row('飛騨信濃直流幹線').note,/新信濃・飛騨信濃・佐久間・東清水の4変換所の合計/);
 });
 
 // 相馬双葉幹線の接続変更（2026-11-05 保留78、オーナー回答「この内容で実施」「(b) 鉄塔の座標で描く」）

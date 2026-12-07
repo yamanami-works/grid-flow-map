@@ -129,9 +129,12 @@ let tieDays:OcctoSnapshot[]=[],tieFailed=false;
 // 東北の表示：東北のデータに、東京のデータにある連系線（相馬双葉幹線）を足す
 const borrowLines=(geo:Geography,from:Geography|null,pick:(l:GeoLine)=>boolean):Geography=>{const ties=from?.lines.filter(pick)??[];return ties.length?{...geo,lines:uniqueAssets([...geo.lines,...ties]),facilities:uniqueAssets([...geo.facilities,...(from?.facilities.filter(f=>ties.some(l=>(l.connections??[]).some(c=>c.facilities.some(x=>x.id===f.id))))??[])])}:geo;};
 const tohokuView=():Geography=>borrowLines(baseGeography!,tokyoGeography,l=>l.id.startsWith('tie-'));
-// 中部の表示：東京のデータにある周波数変換設備の中部側の線（新信濃・飛騨信濃・東清水）を足す
-const FC_LINES=['tokyo-fc-shinshinano-60hz','tokyo-fc-hida-shinano-dc','tokyo-fc-higashishimizu-60hz'];
-// 全国・連系線の表示でも、この3本は中部の線と重なる区間を削らない（中部表示と同じ。削ると潮流の経路が中信・駿河まで届かず粒子が出ない。2026-11-08）
+// 中部の表示：東京のデータにある周波数変換設備の中部側の線（新信濃・飛騨信濃）を足す
+const FC_LINES=['tokyo-fc-shinshinano-60hz','tokyo-fc-hida-shinano-dc'];
+// 連系線の表示に出す周波数変換所（線を描かず設備だけ。周波数変換所を連系線とみなす。2026-12-07）：東清水変電所（東清水FC）・佐久間周波数変換所。
+// OCCTO は周波数変換設備4か所の合計しか公表しないので、値は設備に当てない（東清水FC 中部側連系線は駿河東清水線との重複で外した）
+const FC_TIE_FACILITIES:ReadonlySet<string>=new Set(['osm-way-168247133','osm-way-168248707']);
+// 全国・連系線の表示でも、この2本は中部の線と重なる区間を削らない（中部表示と同じ形で描く。2026-11-08。2026-12-07 から tokyo-fc-shinshinano-60hz は「新信濃分岐」で高根中信線の分岐点まで、中部の線と重ならない。潮流は当てない。飛騨信濃は直流で削る対象外）
 const FC_KEEP:ReadonlySet<string>=new Set(FC_LINES);
 const chubuView=():Geography=>borrowLines({...(chubuGeography??baseGeography!),lines:chubuGeography?.lines??[],facilities:chubuGeography?.facilities??[]},tokyoGeography,l=>FC_LINES.includes(l.id));
 const withTies=(days:OcctoSnapshot[],geo:Geography|null)=>{if(!tieDays.length||!geo)return days;const ties=tieDays.map(d=>({...d,actual:{...d.actual,lines:d.actual.lines.filter(l=>geo.lines.some(x=>x.name===l.name&&x.voltageKV===l.voltageKV))}})).filter(d=>d.actual.lines.length);return ties.length?combineRegionDays([days,ties],[true,false]):days;};
@@ -583,6 +586,8 @@ function lineNotes(g:GeoLine,actual:ActualLine|undefined,extra:string[],flowNote
   ...flowNotes,
   actual&&/符号を反転/.test(actual.note??'')?actual.note.slice(actual.note.indexOf('OCCTOの実績値')):null,
   flowEstimated(actual)?actual!.note:null,
+  // 周波数変換設備（連系線の行03）は4変換所の合計。潮流・運用容量とも飛騨信濃直流幹線だけの値ではないことを注意に出す（2026-12-07）
+  actual&&/^tie-03-/.test(actual.id)&&actual.note?actual.note:null,
   ...extra,
   '個別の回線・母線の結線は未確認です。',
  ]);
@@ -998,7 +1003,7 @@ const tieView=():Geography=>{
  // 名前のない区間でも、lineAliases（flowNames）で行に対応付けた線は含める（北本直流幹線。抜けると上北変換所まで経路が届かない。2026-11-08）
  const lines=recordLines(nat.lines,records);
  const ids=new Set(lines.flatMap(l=>(l.connections??[]).flatMap(c=>c.facilities.map(f=>f.id))));
- return {...nat,lines,facilities:nat.facilities.filter(f=>ids.has(f.id))};
+ return {...nat,lines,facilities:nat.facilities.filter(f=>ids.has(f.id)||FC_TIE_FACILITIES.has(f.id))};
 };
 function syncRegion(){
  if(!baseGeography)return;
