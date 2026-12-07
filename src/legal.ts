@@ -75,8 +75,8 @@ const DISCLAIMER = `
 <tr><th>内容</th><th>出典</th></tr>
 <tr><td>潮流の実績・運用容量</td><td>電力広域的運営推進機関の ${link(OCCTO_URL, 'OCCTO 系統情報サービス')}。出典と加工表示を付けて収録しています</td></tr>
 <tr><td>送電線・設備の名称・接続・空容量など</td><td>各一般送配電事業者・電源開発の公表資料、OCCTO の公表資料（供給計画の取りまとめなど）</td></tr>
-<tr><td>発電所の情報</td><td>電源開発・各発電事業者の公表資料、日本卸電力取引所 発電情報公開システム（HJKS）</td></tr>
-<tr><td>原子力の運転状態</td><td>原子力規制委員会「発電所の現在の運転状況」</td></tr>
+<tr><td>発電所の情報</td><td>電源開発・各発電事業者の公表資料、日本卸電力取引所 ${link('https://hjks.jepx.or.jp/hjks/', '発電情報公開システム（HJKS）')}</td></tr>
+<tr><td>原子力の運転状態</td><td>${link('https://www.nra.go.jp/jimusho/operation_status.html', '原子力規制委員会「発電所の現在の運転状況」')}</td></tr>
 <tr><td>行政の資料</td><td>経済産業省・自治体の公表資料</td></tr>
 <tr><td>線の経路・設備の形</td><td>地図の線・設備の位置と形状は © OpenStreetMap contributors をもとに加工したもので、加工したデータも ODbL 1.0 で提供しています（本サイトの data/ から配信）。${link('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors · ODbL')}</td></tr>
 <tr><td>背景地図・空中写真・地図記号</td><td>${link('https://maps.gsi.go.jp/development/ichiran.html', '背景地図：国土地理院（地理院タイル）')}</td></tr>

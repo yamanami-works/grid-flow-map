@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {LEGAL_DOCS,LEGAL_ORDER,legalLinksHtml,LEGAL_DIALOG_HTML,CONTACT_FORM_URL,OCCTO_URL} from '../src/legal.ts';
 import {DISPLAY_MARKS} from '../scripts/check-publish.mjs';
 
-const ALLOWED_LINKS=[CONTACT_FORM_URL,OCCTO_URL,'https://www.openstreetmap.org/copyright','https://maps.gsi.go.jp/development/ichiran.html','https://maps.gsi.go.jp/development/vt.html'];
+const ALLOWED_LINKS=[CONTACT_FORM_URL,OCCTO_URL,'https://www.openstreetmap.org/copyright','https://maps.gsi.go.jp/development/ichiran.html','https://maps.gsi.go.jp/development/vt.html','https://hjks.jepx.or.jp/hjks/','https://www.nra.go.jp/jimusho/operation_status.html'];
 const all=LEGAL_ORDER.map(k=>LEGAL_DOCS[k].body).join('\n');
 
 test('3つの文書とリンクがある',()=>{
@@ -21,6 +21,9 @@ test('外部からの読み込みがなく、外へのリンクは決めたも�
  assert.ok(hrefs.length>0);
  for(const h of hrefs)assert.ok(ALLOWED_LINKS.includes(h),'許可していないリンク：'+h);
  for(const m of all.matchAll(/<a\b[^>]*>/g))assert.match(m[0],/rel="noopener noreferrer"/);
+ // 2026-12-07 保留165：データソースの HJKS・原子力規制委員会にリンク
+ assert.ok(LEGAL_DOCS.disclaimer.body.includes('href="https://hjks.jepx.or.jp/hjks/">発電情報公開システム（HJKS） ↗</a>'),'HJKS のリンク');
+ assert.ok(LEGAL_DOCS.disclaimer.body.includes('href="https://www.nra.go.jp/jimusho/operation_status.html">原子力規制委員会「発電所の現在の運転状況」 ↗</a>'),'原子力規制委員会のリンク');
 });
 test('事実の記載がルールと合う（Cookie・解析なし、潮流は OCCTO のみ、空欄なし）',()=>{
  assert.match(LEGAL_DOCS.privacy.body,/Cookie、アクセス解析、広告は行っていません/);
