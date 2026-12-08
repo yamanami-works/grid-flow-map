@@ -24,6 +24,8 @@ export type FlowCard = {
   capacityRetrievedAt?: string;
   /** OCCTO公表値の符号を、当サイトが日ごとの判定で反転して表示している（北陸 敦賀火力線。src/hokuriku-domain.ts の SIGN_CHECKS。2026-11-04） */
   signFlipped?: boolean;
+  /** 連系線の合計値の行（北本・新北本、周波数変換設備、西播東岡山線・山崎智頭線）：潮流・運用容量とも合計である旨の1行（src/dc-catalog.ts の tieFlowGroups。2026-12-08） */
+  sumNote?: string;
   spark: (number | null)[]; sparkIndex: number;
 };
 export type ConnectedLine = {id: string; name: string; color: string; sub: string; mw: number | null; side: '流入' | '流出' | null; usage: number | null; usageColor: string; caution: boolean; inferred: boolean};
@@ -91,7 +93,7 @@ export function flowCardHtml(f: FlowCard | 'none' | 'loading' | 'excluded'): str
   const bar = `<div class="dp-bar" role="img" aria-label="${f.usage === null ? '使用率 未確認' : '使用率 ' + f.usage.toFixed(0) + '%'}">${pct === null ? '' : `<i style="width:${pct}%;background:${f.usageColor}"></i>`}<b style="left:50%"></b><b style="left:80%"></b></div>`;
   // 使用率の行は「主の表示＋運用容量 ○ MW 比」の1形式（2026-11-03）。説明はⓘ、その線だけの事情は注意（flowCardNotes）に出す
   const usage = f.usage === null && f.capacityState === 'zero' ? `<span><span class="dp-unknown">未確認</span><span class="dp-sub"> 運用容量 0 MW</span></span>` : f.usage === null ? `<span>${UNKNOWN}</span>` : `<span><b style="color:${f.usageColor === '#fff' || f.usageColor === '#ffffff' ? '#1B2328' : f.usageColor}">${f.usage.toFixed(0)}%</b>${f.usage > 100 ? '<span class="dp-over">運用容量超過</span>' : ''}<span class="dp-sub"> 運用容量 ${f.capacityMW === null ? '—' : num(f.capacityMW) + ' MW'} 比</span></span>`;
-  return `<div class="dp-flow"><div class="dp-flow-head"><span>潮流 実績</span><span>${esc(f.time)}</span></div><div class="dp-flow-main">${value}${dir}</div>${f.signFlipped ? '<p class="dp-sub dp-flow-flip">向きはOCCTO公表値から反転（当サイトの判定）</p>' : ''}${bar}<div class="dp-flow-foot">${usage}</div>${sparkSvg(f.spark, f.sparkIndex)}</div>`;
+  return `<div class="dp-flow"><div class="dp-flow-head"><span>潮流 実績</span><span>${esc(f.time)}</span></div><div class="dp-flow-main">${value}${dir}</div>${f.signFlipped ? '<p class="dp-sub dp-flow-flip">向きはOCCTO公表値から反転（当サイトの判定）</p>' : ''}${f.sumNote ? `<p class="dp-sub dp-flow-sum">${esc(f.sumNote)}</p>` : ''}${bar}<div class="dp-flow-foot">${usage}</div>${sparkSvg(f.spark, f.sparkIndex)}</div>`;
 }
 /** 潮流の欄から出した、その線だけの事情（注意に入れる。esc しない素の文。表示側でエスケープする）。2026-11-03 */
 export function flowCardNotes(f: FlowCard | 'none' | 'loading' | 'excluded' | undefined): string[] {

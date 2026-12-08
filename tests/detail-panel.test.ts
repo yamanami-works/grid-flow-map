@@ -37,3 +37,26 @@ test('潮流の欄：signFlipped のときだけ「向きはOCCTO公表値から
  const {readFileSync}=await import('node:fs');
  assert.match(readFileSync('src/real.ts','utf8'),/\/符号を反転\/\.test\(r\.note\?\?''\)\?\{signFlipped:true\}/);
 });
+// 連系線の合計値の行（行01・03・07）は、潮流の欄の値・両端の下に合計である旨の1行（2026-12-08 オーナー承認 保留168）
+test('潮流の欄：連系線の合計値の行（01 北本・新北本、03 周波数変換設備、07 西播東岡山線・山崎智頭線）だけ合計の1行を出す（esc を通す）', async ()=>{
+ const {tieFlowGroups,tieFlowGroupNote,tieCapacityGroups}=await import('../src/dc-catalog.ts');
+ assert.deepEqual(Object.keys(tieFlowGroups).sort(),['01','03','07']);
+ for(const s of Object.values(tieFlowGroups))assert.match(s,/^潮流・運用容量とも.*の合計値。この線だけの値ではありません$/);
+ assert.match(tieFlowGroups['01'],/北本・新北本の2設備/);assert.match(tieFlowGroups['03'],/新信濃・飛騨信濃・佐久間・東清水/);assert.match(tieFlowGroups['07'],/西播東岡山線・山崎智頭線の2線/);
+ for(const id of ['tie-01-北本直流幹線','tie-01-北斗今別直流幹線（新北本連系）','tie-03-飛騨信濃直流幹線','tie-07-西播東岡山線','tie-07-山崎智頭線'])assert.ok(tieFlowGroupNote(id),id);
+ for(const id of ['tie-02-相馬双葉幹線','tie-09-本四連系線','tie-10-関門連系線','tie-04-三重東近江線','ks-ce7cccefc52cf260','oc-01'])assert.equal(tieFlowGroupNote(id),null,id);
+ // 実データの連系線の行で、対象の5線に当たり、ほかの行には当たらない
+ const {readFileSync}=await import('node:fs');
+ const t=JSON.parse(readFileSync('public/data/tie-flow.json','utf8'));const has=(d:any,c:string)=>d.actual.lines.some((l:any)=>l.id.startsWith('tie-'+c+'-'));const day=t.days.find((d:any)=>['01','03','07'].every(c=>has(d,c)));assert.ok(day,'行01・03・07 がそろった日がある');
+ assert.deepEqual(day.actual.lines.filter((l:any)=>tieFlowGroupNote(l.id)).map((l:any)=>l.name).sort(),['北本直流幹線','北斗今別直流幹線（新北本連系）','山崎智頭線','西播東岡山線','飛騨信濃直流幹線'].sort());
+ const base={mw:null,from:'新信濃変電所',to:'飛騨変換所',time:'t',usage:null,usageColor:'#999',capacityMW:null,spark:[],sparkIndex:0};
+ const html=flowCardHtml({...base,sumNote:tieFlowGroups['03']});
+ assert.ok(html.includes(`<p class="dp-sub dp-flow-sum">${tieFlowGroups['03']}</p>`),'値が未確認でも出す');
+ assert.ok(!flowCardHtml(base).includes('dp-flow-sum'));
+ assert.ok(flowCardHtml({...base,sumNote:'<b>x</b>'}).includes('&lt;b&gt;x'),'esc を通す');
+ assert.match(readFileSync('src/real.ts','utf8'),/tieFlowGroupNote\(r\.id\)\?\{sumNote:tieFlowGroupNote\(r\.id\)!\}/);
+ // 行03 の運用容量の欄の注記
+ assert.match(tieCapacityGroups['03'],/4変換所合計）の運用容量.*この線だけの値ではありません/);
+ const {tieCapacityGroupNote}=await import('../src/dc-catalog.ts');
+ assert.equal(tieCapacityGroupNote([{id:'tie-cap-03-飛騨信濃直流幹線-f',capacityMW:1420}]),tieCapacityGroups['03']);
+});

@@ -24,7 +24,7 @@
 .dp-panel .dp-flow-head span:first-child{font-weight:700}
 .dp-panel .dp-flow-main{display:flex;align-items:baseline;gap:8px;margin-top:4px;flex-wrap:wrap}
 /* 符号を反転した日だけの1行（2026-11-04） */
-.dp-panel .dp-flow-flip{margin:2px 0 0}
+.dp-panel .dp-flow-flip,.dp-panel .dp-flow-sum{margin:2px 0 0}
 .dp-panel .dp-flow-mw{font-size:16px;font-weight:500}
 .dp-panel .dp-flow-mw b{font-variant-numeric:tabular-nums;font-size:32px;font-weight:600;letter-spacing:-.5px}
 .dp-panel .dp-flow-dir{margin-left:auto;font-size:15px;font-weight:700;display:flex;align-items:center;gap:6px}

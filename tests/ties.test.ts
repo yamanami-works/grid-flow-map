@@ -78,3 +78,20 @@ test('東北に写した連系線・設備の属性の文は東京と同じ',()=
  for(const [a,b] of pairs)for(const x of b.attributes??[]){if(x.label==='要注意（C区分）')continue;const y=(a.attributes??[]).find((z:any)=>z.label===x.label);if(y){n++;assert.equal(y.value,x.value,a.id+' '+x.label);}}
  assert.ok(n>=5,'比べた属性 '+n);
 });
+
+// 関西中国の連系線（行07）：OCCTOの「西播東岡山線・山崎智頭線」は2線合計の1行。運用容量の欄に合計の注記を出す（2026-12-08）
+test('行07（西播東岡山線・山崎智頭線）の運用容量は2線合計と注記する。連系線の容量のときだけで、地内の容量・値なし・ほかの行には付けない',async()=>{
+ const {tieCapacityGroupNote,tieCapacityGroups}=await import('../src/dc-catalog.ts');
+ assert.match(tieCapacityGroups['07'],/西播東岡山線・山崎智頭線」（2線合計）の運用容量.*この線だけの値ではありません/);
+ const t=read('public/data/tie-flow.json');
+ for(const d of t.days)for(const c of d.capacities.filter((c:any)=>/^tie-cap-07-/.test(c.id)))assert.ok(['西播東岡山線','山崎智頭線'].includes(c.name),d.date+' '+c.id);
+ const caps=fullDay(t).capacities.filter((c:any)=>/^tie-cap-07-/.test(c.id)&&c.capacityMW!==null);
+ assert.ok(caps.length>0,'行07 の容量がある日がある');
+ assert.equal(tieCapacityGroupNote(caps),tieCapacityGroups['07']);
+ assert.equal(tieCapacityGroupNote([{id:'ks-cap-27',capacityMW:673}]),null,'地内の容量');
+ assert.equal(tieCapacityGroupNote([{id:'tie-cap-07-西播東岡山線-f',capacityMW:null}]),null,'値なし');
+ assert.equal(tieCapacityGroupNote([{id:'tie-cap-10-関門連系線-f',capacityMW:5570}]),null,'ほかの行');
+ assert.equal(tieCapacityGroupNote([]),null);
+ const src=readFileSync('src/real.ts','utf8');
+ assert.ok(src.includes('const capGroup=tieNote?null:tieCapacityGroupNote(caps);')&&src.includes('esc(capGroup)'),'詳細パネルの運用容量の欄で使う');
+});

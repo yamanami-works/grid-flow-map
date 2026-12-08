@@ -39,7 +39,7 @@ import { capacityUsageInfo, combinedRowGroups, isWorkCapacity } from './occto-do
 import { referenceFlowPath,flowBranches,offRowAt,offRowEnds } from './flow-path';
 import L from 'leaflet';
 import { actualFlowSource, primarySources, regionMapSources, regionSourceNote } from './primary-sources';
-import { dcReferences, tieCapacityNotes } from './dc-catalog';
+import { dcReferences, tieCapacityGroupNote, tieCapacityNotes, tieFlowGroupNote } from './dc-catalog';
 import { plantTypeView } from './plant-type';
 import { plantExtraUnits } from './plant-extra-units';
 import { type NuclearStatus, NRA_PLANT_IDS, nuclearStale, nuclearUnitStatus } from './nuclear-status';
@@ -563,7 +563,7 @@ function flowCard(r:ActualLine):FlowCard{
  const branches=flowBranches(r,geography?.lines??[]);
  // OCCTOの1行を複数の線に出しているとき（連系線の2線合計など）は合計の値であることを示す（2026-10-10）
  const combined=combinedRowGroups((occto?.actual.lines??[]).filter(l=>l.id.startsWith('tie-')===r.id.startsWith('tie-'))).find(g=>g.includes(r.name));
- return {mw,...(combined?{combined}:{}),...(isWorkCapacity(info?.constraint)?{workCapacity:info!.constraint}:{}),...(info?.timed?{timedCapacity:true}:{}),...(info?.excluded?{capacityExcluded:info.excluded}:{}),...(info?.capacityRetrievedAt?{capacityRetrievedAt:info.capacityRetrievedAt}:{}),from:r.from,to:r.to,time:timeText(),...(branches.length?{reference:branches}:{}),...(info?.reverse?{reverse:true}:{}),...(/符号を反転/.test(r.note??'')?{signFlipped:true}:{}),usage:u,usageColor:usageColor(u),capacityMW:info?.capacityMW??null,capacityState:info?.capacityState??'none',spark:dayIndices().map(i=>r.values[i]??null),sparkIndex:hourIndex};
+ return {mw,...(combined?{combined}:{}),...(isWorkCapacity(info?.constraint)?{workCapacity:info!.constraint}:{}),...(info?.timed?{timedCapacity:true}:{}),...(info?.excluded?{capacityExcluded:info.excluded}:{}),...(info?.capacityRetrievedAt?{capacityRetrievedAt:info.capacityRetrievedAt}:{}),from:r.from,to:r.to,time:timeText(),...(branches.length?{reference:branches}:{}),...(info?.reverse?{reverse:true}:{}),...(/符号を反転/.test(r.note??'')?{signFlipped:true}:{}),...(tieFlowGroupNote(r.id)?{sumNote:tieFlowGroupNote(r.id)!}:{}),usage:u,usageColor:usageColor(u),capacityMW:info?.capacityMW??null,capacityState:info?.capacityState??'none',spark:dayIndices().map(i=>r.values[i]??null),sparkIndex:hourIndex};
 }
 const shortName=(s:string)=>s.replace(/(変電所|開閉所|変換所|発電所)$/,'');
 function constructionBadge(g:GeoLine):Badge|null{
@@ -620,6 +620,8 @@ function lineView(g:GeoLine):DetailView{
  const tso=lineCapacity?.lines[g.id];
  // 北海道・本州間（北本・新北本）は運用容量が2設備合計、設備容量は線ごとの公表値（2026-10-10）
  const tieNote=tieCapacityNotes[g.name];
+ // 連系線の行07（西播東岡山線・山崎智頭線）は運用容量も2線合計、行03（飛騨信濃直流幹線）は4変換所合計。表示に使った容量が連系線の行のものに限り注記する（地内の容量・値なしには付けない。2026-12-08）
+ const capGroup=tieNote?null:tieCapacityGroupNote(caps);
  // 回線数だけの公開ファイル：表そのもの（net）がないときに、net と同じ条件（名前・電圧が一致し1行だけ）で使う
  const circs=tohoku&&!net?tohokuCircuits?.lines.filter(r=>normalizeName(r.name)===normalizeName(g.name)&&r.voltageKV===g.voltageKV)??[]:[];
  const circ=circs.length===1&&circs[0].circuitCount!=null?circs[0]:undefined;
@@ -635,7 +637,7 @@ function lineView(g:GeoLine):DetailView{
   compare=`<details class="dp-compare"><summary>公表値の比較<span class="dp-badge ${same?'dp-ok':'dp-warn'}">${same?'一致':'差異あり'}</span><span class="dp-chev" aria-hidden="true">›</span></summary><div class="dp-compare-table"><span></span><b>東北電力NW</b><b>OCCTO</b><span>運用容量</span><span>${net.capacityMW===null?UNKNOWN:num(net.capacityMW)+' MW'}</span><span>${occCap.capacityMW===null?UNKNOWN:num(occCap.capacityMW)+' MW'}</span><span>制約要因</span><span>${esc(net.constraint||'—')}</span><span>${esc(occCap.constraint||'—')}</span><span>公表日</span><span>${esc(net.published)}</span><span>${esc((occto?.date??day).slice(5).replace('-','/'))}</span></div><p class="dp-sub">差があるときは「注意」にも表示します。公表時点や算定条件が違うため、差があっても誤りとは限りません。</p></details>`;}
  const rows:Row[]=[
   {label:'区間',html:`<span class="dp-chips">${endpointChips(g,actual)}</span>`},
-  {label:'運用容量',html:capHtml+(tieNote?`<br><span class="dp-sub">${esc(tieNote.group)}</span>`:'')},
+  {label:'運用容量',html:capHtml+(tieNote?`<br><span class="dp-sub">${esc(tieNote.group)}</span>`:capGroup&&capHtml!==UNKNOWN?`<br><span class="dp-sub">${esc(capGroup)}</span>`:'')},
   {label:'設備容量',html:tieNote?`${num(tieNote.equipmentMW)} MW<span class="dp-sub">（${esc(tieNote.equipmentNote)}）</span>${tieNote.plan?`<br><span class="dp-sub">${esc(tieNote.plan)}</span>`:''}`:tso?tsoText(tso.equipmentMW,' MW'):net?.equipmentMW!=null?num(net.equipmentMW)+' MW':tsoText(null)},
  ];
  if(g.status==='建設中'||g.status==='計画中')rows.push({label:'使用開始予定',html:g.plannedStart?esc(g.plannedStart):UNKNOWN});
