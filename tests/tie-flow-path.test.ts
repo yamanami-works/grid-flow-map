@@ -45,11 +45,14 @@ test('周波数変換設備の中部側の線は、全国の表示でも削ら�
 // 2026-12-07 オーナー指示（保留166）「連系線の表示には東清水変換所のみを表示」「佐久間周波数変換所も同様（周波数変換所を連系線とみなす）」
 test('連系線の表示に、東清水変電所（周波数変換所）と佐久間周波数変換所を設備だけ出す（値は当てない）',()=>{
  const src=readFileSync('src/real.ts','utf8');
- const ids=[...src.match(/const FC_TIE_FACILITIES[^;]*/)![0].matchAll(/'(osm-[^']+)'/g)].map(m=>m[1]);
+ const ids=[...src.match(/const FC_TIE_FACILITIES[^;]*/)![0].matchAll(/'([^']+)'/g)].map(m=>m[1]);
  const fac=uniqueAssets([...read('tokyo-trunk.json').facilities,...read('chubu-trunk.json').facilities]);
- assert.deepEqual(ids.map(id=>fac.find((f:any)=>f.id===id)?.name).sort(),['佐久間周波数変換所','東清水変電所'].sort());
+ assert.deepEqual(ids.map(id=>fac.find((f:any)=>f.id===id)?.name).sort(),['佐久間周波数変換所','東清水変電所','新信濃変換所'].sort());// 新信濃変換所は 2026-12-09（保留169）
  for(const id of ids)assert.equal(fac.find((f:any)=>f.id===id).kind,'converter');
  assert.ok(src.includes('FC_TIE_FACILITIES.has(f.id)'),'tieView で使う');
+ // 新信濃変電所は連系線の表示に出さない（2026-12-09 オーナー指示、保留169）：tieView と同じく、連系線の線の端の設備＋FC_TIE_FACILITIES
+ const shown=new Set([...tieLines.flatMap((l:any)=>(l.connections??[]).flatMap((c:any)=>c.facilities.map((x:any)=>x.id))),...ids]);
+ assert.ok(!shown.has('osm-way-315662839'),'新信濃変電所');assert.ok(shown.has('tokyo-fc-conv-hida-shinano')&&shown.has('tokyo-fc-conv-shinshinano'),'新信濃の変換所2つ');
  // 連系線の行・線に東清水FC の線はない
  assert.ok(!records.some((r:any)=>/東清水FC/.test(r.name)));assert.ok(!national.some((l:any)=>l.id==='tokyo-fc-higashishimizu-60hz'));
 });

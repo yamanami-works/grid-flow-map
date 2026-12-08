@@ -25,7 +25,7 @@ test('remaining sections keep OCCTO direction-specific capacity and never borrow
 });
 test('branch endpoint and frequency converters are not fabricated as connected facilities',()=>{
  const branch=extra.lines.find((l:any)=>l.name==='新飯能線');if(branch){assert.equal(branch.connections[0].status,'shared-node');assert.deepEqual(branch.connections[0].facilities,[]);}
- const fc=extra.facilities.filter((f:any)=>f.kind==='converter').map((f:any)=>f.name).sort();assert.deepEqual(fc,['佐久間周波数変換所','新信濃変電所']);
+ const fc=extra.facilities.filter((f:any)=>f.kind==='converter').map((f:any)=>f.name).sort();assert.deepEqual(fc,['佐久間周波数変換所']);// 新信濃変電所は 2026-12-09 から変電所だけ（保留169）
  const sakuma=extra.facilities.find((f:any)=>f.name==='佐久間周波数変換所');assert.equal(sakuma.scopeConnected,false);
  assert.ok(!extra.lines.some((l:any)=>l.connections.some((c:any)=>c.facilities.some((f:any)=>f.id===sakuma.id))));
 });

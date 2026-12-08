@@ -72,8 +72,8 @@ for(const b of read('docs/research/tokyo-branch-points.json').branches){const sa
  for(const id of [...cutIds,...endIds]){const l=lineById(id);l.name=l.name.replace('（地理部分収録）','');l.referenceReview={status:'section',endpoints:l.connections.map(x=>x.facilities[0]?.name??b.name+'（共有ノード）').join('―')};
   l.attributes=[...l.attributes,{label:'分岐点',value:b.name+'はOSMの共有ノードで特定（設備にしない）。根拠：'+b.evidence}];}}
 const cableWays=new Set(read('data/catalog/cable-ways.json').wayIds);for(const l of lines){const c=l.osmIds.filter(id=>cableWays.has(id));if(c.length)l.cableOsmIds=[...new Set(c)];else delete l.cableOsmIds;}
-// 新信濃 is a substation that also houses the 50/60Hz frequency converter: keep kind=converter and add the substation role (owner instruction 2026-09-30).
-for(const f of facilities)if(f.id==='osm-way-315662839')f.alsoKinds=['substation'];
+// 新信濃変電所は変電所の印だけ（2026-12-09 オーナー指示・承認 保留169）。構内の変換所は別の設備（新信濃変換所・飛騨信濃直流幹線の変換所、tools/prep/adopt-tokyo-fc.mjs）。
+// 以前（2026-09-30 オーナー指示〜2026-12-08）：kind=converter に変電所の役割を足していた（for(const f of facilities)if(f.id==='osm-way-315662839')f.alsoKinds=['substation'];）
 // A plant that a line now reaches no longer carries the "no connected line" note.
 {const linked=new Set(lines.flatMap(l=>l.connections.flatMap(c=>c.facilities.map(f=>f.id))));for(const f of facilities)if(linked.has(f.id)&&f.attributes?.some(a=>/^接続する送電線は未収録/.test(a.value))){f.attributes=f.attributes.filter(a=>!/^接続する送電線は未収録/.test(a.value));f.scopeConnected=true;}}
 // 鉄道事業者（JR東日本）の水力は鉄道用の系統で、基幹系統への連系ではないので描かない（2026-10-07 オーナー指示「基幹系統に明らかに接続していない発電所は削除」）

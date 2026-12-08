@@ -28,7 +28,7 @@ for(const [k,[file,id,name]] of Object.entries(BY_BUILDER)){const l=read(`public
  // 推定の取り込みを作り直すと、台帳で描画済みの行は notDrawn に入らない（そのときは外す行がなくてよい）
  if(ledger.rows.find(r=>r.region+'|'+r.no===k)?.state!=='描画済み')throw Error('未描画の一覧：'+k+' の行がなく、台帳でも描画済みでない');}
 // 番号のない行を線名で当てて描いた行（地域|番号|線名 → [ファイル, ID, 地図の線名]）。別の地域のデータにある線も当ててよい（線の作り方の都合で、周波数変換設備と一緒に東京のデータで作っている）
-// 中部「新信濃分岐」（2026-12-07 保留167）：東京のデータの tokyo-fc-shinshinano-60hz（新信濃変電所→高根中信線の分岐点）
+// 中部「新信濃分岐」（2026-12-07 保留167）：東京のデータの tokyo-fc-shinshinano-60hz（新信濃変換所→高根中信線の分岐点。2026-12-08 までは新信濃変電所→）
 const BY_NAME={'chubu||新信濃分岐':['tokyo-trunk','tokyo-fc-shinshinano-60hz','新信濃分岐']};
 for(const [k,[file,id,name]] of Object.entries(BY_NAME)){const l=read(`public/data/${file}.json`).lines.find(x=>x.id===id);if(l?.name!==name)throw Error('未描画の一覧：'+k+' の線 '+id+' が「'+name+'」でない');
  const i=rows.findIndex(r=>r.region+'|'+r.no+'|'+r.name===k);if(i>=0){rows.splice(i,1);continue;}

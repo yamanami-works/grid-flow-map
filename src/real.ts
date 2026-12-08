@@ -131,9 +131,10 @@ const borrowLines=(geo:Geography,from:Geography|null,pick:(l:GeoLine)=>boolean):
 const tohokuView=():Geography=>borrowLines(baseGeography!,tokyoGeography,l=>l.id.startsWith('tie-'));
 // 中部の表示：東京のデータにある周波数変換設備の中部側の線（新信濃・飛騨信濃）を足す
 const FC_LINES=['tokyo-fc-shinshinano-60hz','tokyo-fc-hida-shinano-dc'];
-// 連系線の表示に出す周波数変換所（線を描かず設備だけ。周波数変換所を連系線とみなす。2026-12-07）：東清水変電所（東清水FC）・佐久間周波数変換所。
+// 連系線の表示に出す周波数変換所（線を描かず設備だけ。周波数変換所を連系線とみなす。2026-12-07）：東清水変電所（東清水FC）・佐久間周波数変換所、新信濃変換所（2026-12-09）。
+// 新信濃変電所は連系線の表示に出さない（2026-12-09）：飛騨信濃直流幹線の新信濃側の端を構内の「飛騨信濃直流幹線の変換所」にしたので、線の端の設備としても出ない。
 // OCCTO は周波数変換設備4か所の合計しか公表しないので、値は設備に当てない（東清水FC 中部側連系線は駿河東清水線との重複で外した）
-const FC_TIE_FACILITIES:ReadonlySet<string>=new Set(['osm-way-168247133','osm-way-168248707']);
+const FC_TIE_FACILITIES:ReadonlySet<string>=new Set(['osm-way-168247133','osm-way-168248707','tokyo-fc-conv-shinshinano']);
 // 全国・連系線の表示でも、この2本は中部の線と重なる区間を削らない（中部表示と同じ形で描く。2026-11-08。2026-12-07 から tokyo-fc-shinshinano-60hz は「新信濃分岐」で高根中信線の分岐点まで、中部の線と重ならない。潮流は当てない。飛騨信濃は直流で削る対象外）
 const FC_KEEP:ReadonlySet<string>=new Set(FC_LINES);
 const chubuView=():Geography=>borrowLines({...(chubuGeography??baseGeography!),lines:chubuGeography?.lines??[],facilities:chubuGeography?.facilities??[]},tokyoGeography,l=>FC_LINES.includes(l.id));
@@ -309,7 +310,7 @@ let facilityList:GeoFacility[]=[];
 // Leaflet の既定は南にある印が上なので、発電所のすぐ南に変電所があると全体表示で発電所が隠れていた（四国の新改・長山など）
 const markerZ=(f:GeoFacility)=>f.id===selectedId?2000:f.kind==='plant'?1000:0;
 function facilityMarker(f:GeoFacility){
-    // A site with several roles (新信濃 = substation + frequency converter) shows one symbol per role side by side, centred on the site.
+    // A site with several roles (alsoKinds, e.g. a plant that is also a customer) shows one symbol per role side by side, centred on the site. 新信濃 is no longer one (2026-12-09: its converters are separate facilities).
     const roles = [f.kind, ...(f.alsoKinds ?? [])], label = roles.map(k => kinds[k]).join('・');
     const html = roles.length > 1 ? roles.map(k => `<span class="facility-${Object.hasOwn(kinds, k) ? k : 'unknown'}">${facilitySymbol(k, k === 'plant' ? plantSourceOf(f.id) : null)}</span>`).join('') : facilitySymbol(f.kind, f.kind === 'plant' ? plantSourceOf(f.id) : null);
     const marker = L.marker(f.position, { icon: L.divIcon({ className: `facility-symbol facility-${Object.hasOwn(kinds, f.kind) ? f.kind : 'unknown'}${roles.length > 1 ? ' facility-multi' : ''}${selectedId===f.id?' facility-selected':''}${f.status==='廃止'?' facility-retired':''}`, html, iconSize: [22 * roles.length, 22], iconAnchor: [11 * roles.length, 11] }), zIndexOffset: markerZ(f), title: `${label}：${f.name}`, alt: `${label}：${f.name}` });

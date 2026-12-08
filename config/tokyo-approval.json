@@ -1,6 +1,6 @@
 {
   "datasetId": "tokyo-500-v6",
-  "sha256": "c6afd0baea3007828b97035ea6f2d42436dc92fc3cbbc3720e965d649a5f364c",
+  "sha256": "4576a81992ceccb07bfbeda38d6522c9b1a4307b8b1f0a962829e12223ee2bd3",
   "lineIds": [
     "tokyo-section-1",
     "tokyo-section-2",
@@ -423,6 +423,8 @@
     "asset-a39c6c49-ed82-401e-9683-f5571b136fbc",
     "asset-9594bf29-22a9-4b54-9eb0-d4a71b5a0e5e",
     "asset-f2f7d428-f05e-4df9-a266-c7a78494015d",
+    "tokyo-fc-conv-hida-shinano",
+    "tokyo-fc-conv-shinshinano",
     "asset-02f1a1e5-8236-4c4a-96eb-10fac04d32b5",
     "asset-c3bfaf80-8984-4631-ac56-3463c48ad15c",
     "asset-d2330f85-ca88-4006-ae79-055d2d839a78",
