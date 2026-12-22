@@ -2,7 +2,7 @@
 // scripts/fetch-occto.ps1 を Node に置き換えたもの（2026-10-31 公開残件2：GitHub Actions の Linux で PowerShell に頼らず動かすため）。
 // 使い方: node scripts/fetch-occto.mjs <YYYY-MM-DD|YYYY/MM/DD> [--area 02] [--out <dir>] [--allow-empty-capacity]
 // - 出力先の既定は data/raw/occto-<日付>（東北が使う）。応答は受け取ったバイト列のまま保存し、そのバイト列から sha256（大文字16進、ps1 と同じ表記）を計算する。
-// - --allow-empty-capacity：運用容量だけ「該当データが存在しません」（YA000010SW、OCCTO 側の未公表）のときは止めずに記録する（ps1 の -AllowEmptyCapacity と同じ）。
+// - --allow-empty-capacity：運用容量だけ「該当データが存在しません」（YA000010SW、OCCTO 側の未公表）のときと、誤りなしで送電線の表だけ0件のとき（2026-12-23 保留171）は止めずに記録する。
 // - 要求は HTTPS だけ・転送（redirect）は失敗・要求の間を1秒あける・1回ごとに上限時間（docs/RULES.md 5節「OCCTO への取得は…過度なアクセスをしない」）。
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -15,11 +15,23 @@ const AREAS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10'];
 const KINDS = [['actual', 'CB01S020'], ['capacity', 'CB01S010']];
 export const EMPTY_CAPACITY = 'YA000010SW';
 
+/**
+ * 運用容量の未公表か。次のどちらか（2026-12-23 オーナー承認 保留171）：
+ * - 誤りが「該当データが存在しません」（YA000010SW）だけ
+ * - 誤りなし・正常終了（returnCode "0"）で、送電線の表が0件と明示されている（totalPage・endIndex とも "0" で行なし）。2026-12-22 の東京で発生（送電線の表だけ0件で、フェンスの表は1行あった）
+ */
+export function capacityNotPublished(data) {
+  const errors = [data?.root?.errMessage ?? []].flat();
+  if (errors.length) return errors.every(e => e?.msgId === EMPTY_CAPACITY);
+  const t = data?.root?.bizRoot?.table?.table1?.table1;
+  return String(data?.root?.returnCode) === '0' && !!t && String(t.totalPage) === '0' && String(t.endIndex) === '0' && !t.rows?.length;
+}
+
 /** 応答の判定：'ok'（使える）・'empty'（運用容量の未公表として記録だけ）。それ以外は例外 */
 export function judge(data, {kind, allowEmptyCapacity = false} = {}) {
+  if (allowEmptyCapacity && kind === 'capacity' && capacityNotPublished(data)) return 'empty';
   const errors = data?.root?.errMessage;
   if (errors?.length) {
-    if (allowEmptyCapacity && kind === 'capacity' && Array.isArray(errors) && errors.every(e => e?.msgId === EMPTY_CAPACITY)) return 'empty';
     throw Error('Incomplete or failed OCCTO response: ' + JSON.stringify(errors).slice(0, 200));
   }
   const table = data?.root?.bizRoot?.table?.table1?.table1;
@@ -116,7 +128,7 @@ async function queryKind({kind, code, day, area, dir, allowEmptyCapacity, reques
   const retrievedAt = new Date().toISOString();
   if (state === 'empty') {
     writeFileSync(file + '.source.json', JSON.stringify({url, date: day, area, retrievedAt, format: 'public search response: no data'}, null, 2));
-    log(`capacity: not published (${EMPTY_CAPACITY})`); return;
+    log(`capacity: not published (${[parseBody(bytes).root.errMessage ?? []].flat().length ? EMPTY_CAPACITY : '0 rows'})`); return;
   }
   writeFileSync(file + '.source.json', JSON.stringify({url, date: day, area, retrievedAt, sha256: sha256Upper(bytes), format: 'public search response (same table as CSV)'}, null, 2));
   log(`${kind}: ${parseBody(bytes).root.bizRoot.table.table1.table1.rows.length} rows`);

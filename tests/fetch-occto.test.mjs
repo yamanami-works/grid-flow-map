@@ -16,6 +16,18 @@ test('判定：運用容量の未公表（YA000010SW）は許すときだけ emp
   assert.throws(() => judge(err(EMPTY_CAPACITY), {kind: 'actual', allowEmptyCapacity: true}), '実績では許さない');
   assert.throws(() => judge(err(EMPTY_CAPACITY, 'XX000001E'), {kind: 'capacity', allowEmptyCapacity: true}), 'ほかの誤りが混じれば失敗');
 });
+// 2026-12-22 東京：誤りなし・正常終了で、送電線の表だけ0件
+const zero = ({table = {}, ...root} = {}) => ({root: {returnCode: '0', errMessage: null, bizRoot: {table: {table1: {table1: {totalPage: '0', endIndex: '0', ...table}}}}, ...root}});
+test('判定：誤りなしで送電線の運用容量が0件と明示された応答も、許すときだけ empty（形が違えば失敗のまま）', () => {
+  const cap = {kind: 'capacity', allowEmptyCapacity: true};
+  assert.equal(judge(zero(), cap), 'empty');
+  assert.equal(judge(zero({errMessage: []}), cap), 'empty');
+  assert.equal(judge(zero({table: {rows: []}}), cap), 'empty');
+  assert.throws(() => judge(zero(), {kind: 'capacity'}), '許可なし');
+  assert.throws(() => judge(zero(), {kind: 'actual', allowEmptyCapacity: true}), '実績では許さない');
+  for (const [why, data] of [['returnCode が 0 以外', zero({returnCode: '1'})], ['returnCode なし', zero({returnCode: undefined})], ['totalPage が 1 で行なし', zero({table: {totalPage: '1'}})],
+    ['endIndex が 0 以外', zero({table: {endIndex: '90'}})], ['表なし', zero({bizRoot: {}})], ['ほかの誤り', zero({errMessage: [{msgId: 'XX000001E'}]})]]) assert.throws(() => judge(data, cap), why);
+});
 test('判定：ほかの誤り・複数ページ・行なし・形の違う応答は失敗', () => {
   assert.throws(() => judge(err('XX000001E'), {kind: 'actual'}));
   assert.throws(() => judge(ok([{a: 1}], '2'), {kind: 'actual'}));
