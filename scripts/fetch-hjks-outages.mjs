@@ -12,13 +12,13 @@ import {createHash} from 'node:crypto';
 import {readLimited} from './read-limited.mjs';
 import {HJKS_NAME, HJKS_URL, OUTAGES_URL, buildUnitOutages, validateUnitOutages} from './hjks-outages.mjs';
 import {checkBase} from './restore-flows.mjs';
+import {warn} from './fetch-nra-status.mjs';
 
 const FILE = 'public/data/unit-outages.json', UNITS = 'public/data/plant-units.json';
 const PAGE_MAX = 2 * 1024 * 1024, CSV_MAX = 40 * 1024 * 1024, TIMEOUT_MS = 30000, UA = 'grid-flow-map (daily status check)';
 const sha256 = b => createHash('sha256').update(b).digest('hex');
 const jstDate = d => new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Tokyo'}).format(d);
 const jstIso = d => jstDate(d) + 'T' + new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'}).format(d) + '+09:00';
-const warn = m => console.log((process.env.GITHUB_ACTIONS === 'true' ? '::warning::' : '注意：') + m);
 
 async function get(url, {fetchImpl = fetch, maxBytes = PAGE_MAX, init = {}} = {}) {
   const res = await fetchImpl(url, {redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS), ...init, headers: {'User-Agent': UA, 'Cache-Control': 'no-cache', ...(init.headers ?? {})}});

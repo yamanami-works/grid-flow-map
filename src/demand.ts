@@ -16,7 +16,7 @@ export function demandStale(d: Demand | null, now: number): boolean {
 }
 /** 押したときの説明 */
 export function demandLines(d: Demand | null, date: string, index: number): string[] {
-  const x = dayOf(d, date), at = x && new Date(Date.parse(x.retrievedAt) + 9 * 3600000).toISOString().slice(0, 16).replaceAll('-', '/').replace('T', ' ');
+  const x = dayOf(d, date), got = x && new Date(Date.parse(x.retrievedAt) + 9 * 3600000), at = got && (Number.isNaN(got.getTime()) ? '未確認' : got.toISOString().slice(0, 16).replaceAll('-', '/').replace('T', ' '));
   return [
     '北海道・東北・東京・中部・北陸・関西・中国・四国・九州の9エリアの需要の合計です（沖縄を除く）。',
     'OCCTOの「電力使用状況（でんき予報）」の10エリア計から、沖縄を引いて計算しています。',

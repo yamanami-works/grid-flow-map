@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {deflateRawSync} from 'node:zlib';
 import {unzipSingle, parseDemandCsv, nineAreas, validateDemand, mergeDays, document, stringify, KEEP_DAYS} from '../scripts/demand.mjs';
 import {targetDays, run} from '../scripts/fetch-demand.mjs';
+import {warn} from '../scripts/fetch-nra-status.mjs';
 import {demandAt, demandStale, demandLines, isDemand} from '../src/demand.ts';
 
 // 見出しは Shift_JIS。「当日実績(５分間隔値)(万kW)」のバイト列（手元で書き出したもの）
@@ -63,6 +64,24 @@ test('取得に失敗しても例外にせず、前回分を残す。push（--re
     await run({file, fetchImpl, wait, log}); assert.equal(readFileSync(file, 'utf8'), text); assert.ok(calls > 0);
     calls = 0; await run({file, fetchImpl, wait, log, restoreOnly: true}); assert.equal(calls, 0); assert.equal(readFileSync(file, 'utf8'), text);
   } finally { rmSync(dir, {recursive: true}); }
+});
+test('読み戻した前回分が壊れていても、ログに Actions の命令の行を作れない。余分な項目は残さない。取得日時が読めなくても表示は止まらない', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'demand-')), file = join(dir, 'demand.json'), before = process.env.GITHUB_ACTIONS, {createHash} = await import('node:crypto');
+  const site = (body, catalog) => async u => new Response(String(u).includes('catalog') ? catalog ?? JSON.stringify({datasets: [{id: 'demand', url: './data/demand.json', sha256: createHash('sha256').update(body).digest('hex')}]}) : body);
+  try {
+    process.env.GITHUB_ACTIONS = 'true'; const evil = '\n::error::x\r::add-mask::y\n', good = document([day('2026-12-01')]);
+    for (const fetchImpl of [site('', evil), site(evil), site(JSON.stringify({...good, days: [{...good.days[0], date: '2026-12-01' + evil}]}))]) {
+      const out = []; await run({file, base: 'https://example.test/', restoreOnly: true, fetchImpl, log: m => out.push(m)});
+      const lines = out.join('\n').split(/[\r\n]/).filter(l => l.includes('::')); assert.equal(lines.length, 1); assert.match(lines[0], /^::warning::需要の前回分を読み戻せない：(?!.*::)/); assert.ok(!existsSync(file));
+    }
+    await run({file, base: 'https://example.test/', restoreOnly: true, log: () => {}, fetchImpl: site(JSON.stringify({...good, days: [{...good.days[0], extra: 'x', sha256: {...good.days[0].sha256, extra: 'x'}}]}))}); assert.equal(readFileSync(file, 'utf8'), stringify(good));
+    for (const retrievedAt of ['x', '+275760-09-13T00:00:00Z']) assert.match(demandLines({...good, days: [{...good.days[0], retrievedAt}]}, '2026-12-01', 0).join(), /取得日時：未確認/);
+    assert.doesNotMatch(demandLines(good, '2026-11-01', 0).join(), /取得日時/, 'その日のデータがなければ行を出さない');
+    for (const bad of [{date: ['2026-12-01']}, {retrievedAt: [good.days[0].retrievedAt]}, {sha256: {...good.days[0].sha256, all: [good.days[0].sha256.all]}}]) assert.throws(() => validateDemand({...good, days: [{...good.days[0], ...bad}]}), /文字列でない/);
+    // 原子力・発電所の取得と共通の警告の1行
+    const line = m => { const out = []; warn(m, x => out.push(x)); return out.join('\n'); };
+    assert.equal(line('A' + evil), '::warning::A%0A：：error：：x%0D：：add-mask：：y%0A'); delete process.env.GITHUB_ACTIONS; assert.match(line('A' + evil), /^注意：A[^\r\n]*$/);
+  } finally { if (before === undefined) delete process.env.GITHUB_ACTIONS; else process.env.GITHUB_ACTIONS = before; rmSync(dir, {recursive: true}); }
 });
 test('配信データ public/data/demand.json は検証を通る', () => {
   const d = validateDemand(JSON.parse(readFileSync('public/data/demand.json', 'utf8')));

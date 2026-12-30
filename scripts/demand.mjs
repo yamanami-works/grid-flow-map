@@ -54,6 +54,7 @@ export const count = values => values.filter(v => v !== null).length;
 export function validateDemand(d) {
   if (d?.schemaVersion !== 1 || d.unit !== '万kW' || d.source?.name !== DEMAND_NAME || d.source?.url !== DEMAND_URL || !Array.isArray(d.days) || !d.days.length || d.days.length > KEEP_DAYS) throw Error('demand の形が違う');
   d.days.forEach((x, i) => {
+    if (![x?.date, x?.retrievedAt, x?.sha256?.all, x?.sha256?.okinawa].every(s => typeof s === 'string')) throw Error('demand の項目が文字列でない');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date) || Number.isNaN(Date.parse(x.date)) || i && x.date <= d.days[i - 1].date) throw Error('demand の日付が違う：' + x.date);
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+09:00$/.test(x.retrievedAt) || ![x.sha256?.all, x.sha256?.okinawa].every(h => /^[0-9a-f]{64}$/.test(h ?? ''))) throw Error('demand の取得の記録が違う：' + x.date);
     if (!Array.isArray(x.values) || x.values.length !== 48 || !x.values.every(v => v === null || Number.isInteger(v) && v >= MIN && v <= MAX)) throw Error('demand の値が違う：' + x.date);
@@ -66,5 +67,6 @@ export function mergeDays(...lists) {
   for (const x of lists.flat()) { const o = m.get(x.date), a = count(x.values), b = o ? count(o.values) : -1; if (a > b || a === b && x.retrievedAt > o.retrievedAt) m.set(x.date, x); }
   return [...m.values()].sort((a, b) => a.date < b.date ? -1 : 1).slice(-KEEP_DAYS);
 }
-export const document = days => validateDemand({schemaVersion: 1, source: {name: DEMAND_NAME, url: DEMAND_URL}, unit: '万kW', days});
+// 決めた項目だけを書く（読み戻した前回分に余分な項目があっても残さない）
+export const document = days => { validateDemand({schemaVersion: 1, source: {name: DEMAND_NAME, url: DEMAND_URL}, unit: '万kW', days}); return {schemaVersion: 1, source: {name: DEMAND_NAME, url: DEMAND_URL}, unit: '万kW', days: days.map(({date, retrievedAt, sha256: {all, okinawa}, values}) => ({date, retrievedAt, sha256: {all, okinawa}, values}))}; };
 export const stringify = d => { const {days, ...head} = d; return JSON.stringify(head).slice(0, -1) + ',"days":[\n' + days.map(x => JSON.stringify(x)).join(',\n') + '\n]}\n'; };

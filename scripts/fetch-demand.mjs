@@ -8,7 +8,7 @@ import {readFile, writeFile, rename} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {session, parseBody} from './fetch-occto.mjs';
 import {checkBase} from './restore-flows.mjs';
-import {get} from './fetch-nra-status.mjs';
+import {get, warn as warnLine} from './fetch-nra-status.mjs';
 import {unzipSingle, parseDemandCsv, nineAreas, validateDemand, mergeDays, document, stringify, count} from './demand.mjs';
 
 const FILE = 'public/data/demand.json', SD = 'https://occtonet3.occto.or.jp/public/dfw/RP11/OCCTO/SD/', LIMIT_MS = 120000, SHOWN_DAYS = 30;
@@ -45,7 +45,7 @@ export function targetDays(days, now, fill = 0) {
 }
 
 export async function run({base = null, restoreOnly = false, fill = 0, now = new Date(), file = FILE, fetchImpl = fetch, limitMs = LIMIT_MS, wait, log = console.log} = {}) {
-  const warn = m => log((process.env.GITHUB_ACTIONS === 'true' ? '::warning::' : '注意：') + m);
+  const warn = m => warnLine(m, log);
   let days = [], before = null;
   try { before = await readFile(file, 'utf8'); days = validateDemand(JSON.parse(before)).days; } catch (e) { if (e.code !== 'ENOENT') warn('手元の需要のファイルが読めない：' + e.message); }
   if (base) {

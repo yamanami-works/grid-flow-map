@@ -11,12 +11,14 @@ import {createHash} from 'node:crypto';
 import {readLimited} from './read-limited.mjs';
 import {NRA_URL, NRA_NAME, parseNraStatus, validateNuclearStatus} from './nra-status.mjs';
 import {checkBase} from './restore-flows.mjs';
+import {logSafe} from './flow-shape.mjs';
 
 const FILE = 'public/data/nuclear-status.json', MAX_BYTES = 2 * 1024 * 1024, TIMEOUT_MS = 30000;
 const sha256 = b => createHash('sha256').update(b).digest('hex');
 const jstDate = d => new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Tokyo'}).format(d);
 const jstIso = d => jstDate(d) + 'T' + new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'}).format(d) + '+09:00';
-const warn = m => console.log((process.env.GITHUB_ACTIONS === 'true' ? '::warning::' : '注意：') + m);
+// エラー文には取得した中身の一部が入ることがある。改行や :: で Actions の命令の行を作れないように logSafe を通す（2026-12-30）
+export const warn = (m, log = console.log) => log((process.env.GITHUB_ACTIONS === 'true' ? '::warning::' : '注意：') + logSafe(m));
 
 export async function get(url, {fetchImpl = fetch, maxBytes = MAX_BYTES} = {}) {
   const res = await fetchImpl(url, {redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS), headers: {'User-Agent': 'grid-flow-map (daily status check)', 'Cache-Control': 'no-cache'}});
