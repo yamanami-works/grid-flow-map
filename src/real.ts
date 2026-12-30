@@ -33,7 +33,7 @@ import {voltageEvidence,bankSummary,TABLE_ORDER,type SubstationVoltageTable,type
 import type {DatasetManifest} from './data-contracts';
 let catalog:DatasetManifest;
 import {compareCapacity} from './capacity-comparison';
-import {latestIndex} from './occto-time';
+import {latestIndex,settledIndex} from './occto-time';
 import {FlowParticles,type Particle} from './flow-canvas';
 import {particleLook,MAP_PALETTE} from './flow-particle';
 import { capacityUsageInfo, combinedRowGroups, isWorkCapacity } from './occto-domain';
@@ -859,7 +859,7 @@ function renderTime() {
     $<HTMLInputElement>('#actual-hour').max = '47';
     $<HTMLInputElement>('#actual-hour').value = String(hourIndex);
     $<HTMLInputElement>('#actual-hour').disabled = !indices.length;
-    {const dates=availableDates(),k=dates.indexOf(day);$<HTMLButtonElement>('#time-prev').disabled=!indices.length||(hourIndex===0&&(k<0||k>=dates.length-1));$<HTMLButtonElement>('#time-next').disabled=!indices.length||(k<=0&&(!occtoDays[0]||hourIndex>=latestIndex(occtoDays[0])));}
+    {const can=canStep();$<HTMLButtonElement>('#time-prev').disabled=!can.prev;$<HTMLButtonElement>('#time-next').disabled=!can.next;}
     $('#actual-time-label').textContent = `${String(hourIndex>>1).padStart(2,'0')}:${hourIndex%2?'30':'00'} JST${occto?'':flowLoading===day?'（読み込み中）':flowLoadFailed===day?'（読み込みに失敗）':'（対象日未収録）'}`;
   }
 }
@@ -1185,6 +1185,8 @@ function selectRegionTime(latest:boolean){
  if(latest&&occtoDays.length){day=occtoDays[0].date;hourIndex=latestIndex(occtoDays[0]);}
  // 連系線の表示：三重東近江線・越前嶺南線は各地域の公表値からの推定で、OCCTO の連系線の公表より先に値が出る。推定でない線に値のある最新時刻にする（2026-10-10）
  if(latest&&region==='tie'&&occtoDays.length){const d=occtoDays[0],pub=d.actual.lines.filter(l=>!/^推定/.test(l.note??''));for(let i=47;i>=0;i--)if(pub.some(l=>l.values[i]!=null)){hourIndex=i;break;}}
+ // 模式図で最新を見ているとき：需要と連系線もそろっている時刻にする（2026-12-30）。地図の最新の時刻は変えない
+ if(latest&&(schematic||schematicOpening)&&occtoDays.length)hourIndex=settledIndex(hourIndex,tieDays.find(d=>d.date===day)?.actual.lines??[],demand?.days.find(d=>d.date===day)?.values??null);
  occto=flowLoading===day?null:occtoDays.find(d=>d.date===day)??null;// 読み込み中は前の日の値を残さない
  if(!official&&occto)official={schemaVersion:1,usage:'OCCTO公表データ',sources:{actual:{url:occto.sourceUrl,retrievedAt:occto.retrievedAt,sha256:''}},actual:occto.actual,forecast:{published:'未収録',records:[]},substations:{published:'未収録',records:[]}};
  if(official)official.actual=occto?.actual??{times:[],originalTimes:[],lines:[]};
@@ -1270,7 +1272,7 @@ function renderFreshness(){
  footer.replaceChildren(row('出典：OCCTO系統情報サービス（本アプリで加工）','footer-source'),row('区間の照合・参考使用率は本アプリで算出','footer-sub'),row('表示中の実績：'+(shown?+shown[1]+'/'+(+shown[2])+'/'+(+shown[3])+' '+(+shown[4])+':'+shown[5]:selectedTime)+' JST','footer-time'),...(messages.length?[statusDetails(messages,row)]:[]));
 }
 // ---- 基幹系統 模式図（2026-12-30。src/schematic.ts、docs/RULES.md 4節「模式図」） ----
-// 地図と同じ全国のデータ・日時・詳細パネルを使う。開いている間は地図の描き直しと粒子を止め、閉じたら元の地域・選択・位置に戻す（日時は引き継ぐ）
+// 地図と同じ全国のデータ・日時・詳細パネルを使う。開いている間は地図の描き直しと粒子を止め、閉じたら元の地域・選択・位置に戻す（選んだ日時は引き継ぐ。最新を見ていたら地図の最新に戻す）
 let schematic:SchematicView|null=null,schematicOpening=false;
 let schematicBack:{region:RegionId;mode:Mode;query:string;search:string;selectedId:string|null;pilot:boolean;center:L.LatLng;zoom:number}|null=null;
 let schematicRows:{actual:unknown;lines:Map<string,GeoLine>;hits:Map<string,{g:GeoLine;row:ActualLine|null}>}|null=null;
@@ -1286,6 +1288,7 @@ let demand:Demand|null=null;
 async function loadDemand(){
  try{const r=await safeFetch('demand');if(!r.ok)throw Error('HTTP '+r.status);const d:unknown=await r.json();if(!isDemand(d))throw Error('形が違う');demand=d;}
  catch(error){console.info('需要を読み込めません（前の値のまま）。',error);}
+ if(schematic&&followLatest){const i=hourIndex,d=day;selectRegionTime(true);if(i!==hourIndex||d!==day){renderFlow();return;}}
  schematic?.updateTime();
 }
 const schematicStatus=()=>{
@@ -1298,21 +1301,21 @@ async function openSchematic(){
  if(booting||schematic||schematicOpening||!baseGeography||mapLoadFailed)return;
  const button=$<HTMLButtonElement>('#schematic-open');button.disabled=true;schematicOpening=true;
  let View:typeof SchematicView;
- try{({SchematicView:View}=await import('./schematic'));}catch(error){console.info('模式図を読み込めません。',error);schematicOpening=false;button.disabled=false;render();$('#real-map-status').textContent='模式図を読み込めませんでした。通信を確かめて、もう一度押してください。';$('#real-map-status').hidden=false;return;}
+ try{({SchematicView:View}=await import('./schematic'));}catch(error){console.info('模式図を読み込めません。',error);schematicOpening=false;button.disabled=false;if(followLatest)selectRegionTime(true);render();$('#real-map-status').textContent='模式図を読み込めませんでした。通信を確かめて、もう一度押してください。';$('#real-map-status').hidden=false;return;}
  closeMobileFlow();closeMobileLayers();closeMobileBrowse();
  schematicBack={region,mode,query,search:'',selectedId,pilot:!!pilot?.active,center:map.getCenter(),zoom:map.getZoom()};
  if(pilot?.active)togglePilot(false);
  schematicBack.search=$<HTMLInputElement>('#real-search').value;
  regionVoltages.set(region,new Set(voltages));selectedId=null;picked=null;showConnected=false;
  for(const layer of [flowOverlay,flowCanvas])layer.remove();
- if(region!=='national'){region='national';syncRegion();}
+ if(region!=='national'){region='national';syncRegion();}else if(followLatest)selectRegionTime(true);
  schematicRows=null;
  schematic=new View({
   line:schematicLine,facility:id=>geography?.facilities.find(f=>f.id===id),
   nanpuku:()=>{const of=(days:OcctoSnapshot[])=>days.find(d=>d.date===day),h=of(hokurikuDays),c=of(chubuDays),t=official?.actual.times[timeIndex()];if(!occto||!h||!c||!t)return null;const i=h.actual.times.indexOf(t);return i<0||c.actual.times[i]!==t?null:nanpukuFlow(h.actual.lines,c.actual.lines,i);},
-  time:()=>{const dates=availableDates();return {date:day,dates:dates.includes(day)?dates:[...dates,day].sort().reverse(),index:hourIndex,ready:dayIndices().length>0,status:schematicStatus()};},
+  time:()=>{const dates=availableDates();return {date:day,dates:dates.includes(day)?dates:[...dates,day].sort().reverse(),index:hourIndex,ready:dayIndices().length>0,can:canStep(),status:schematicStatus()};},
   demand:()=>({value:demandAt(demand,day,hourIndex),lines:demandLines(demand,day,hourIndex)}),
-  setIndex:i=>{followLatest=false;hourIndex=i;renderFlow();},setDate:selectFlowDate,latest:()=>$('#latest-flow').click(),
+  setIndex:i=>{followLatest=false;hourIndex=i;renderFlow();},step:stepTime,setDate:selectFlowDate,latest:()=>$('#latest-flow').click(),
   selected:()=>selectedId&&(mode==='geo'||mode==='facility')?{kind:mode==='geo'?'line':'facility',id:selectedId}:null,
   select:p=>{if(p){mode=p.kind==='line'?'geo':'facility';$<HTMLSelectElement>('#data-mode').value=mode;picked=null;showConnected=false;}selectedId=p?.id??null;renderSelection();},
   close:()=>closeSchematic(),
@@ -1332,7 +1335,7 @@ function closeSchematic(stay=false){
  for(const layer of [flowOverlay,flowCanvas])layer.addTo(map);
  if(stay){query='';}else{region=back.region;mode=back.mode;query=back.query;selectedId=back.selectedId;}
  $<HTMLSelectElement>('#region-select').value=region;$<HTMLSelectElement>('#data-mode').value=mode;$<HTMLInputElement>('#real-search').value=stay?'':back.search;
- if(region!=='national')syncRegion();else render();
+ if(region!=='national')syncRegion();else{if(followLatest)selectRegionTime(true);render();}
  if(!stay&&back.pilot)togglePilot(true);
  if(!stay)map.setView(back.center,back.zoom,{animate:false});
  $('#schematic-open').focus({preventScroll:true});
@@ -1342,7 +1345,8 @@ function onMap(action:()=>void){if(schematic)closeSchematic(true);action();}
 $('#schematic-open').onclick=()=>void openSchematic();
 setInterval(()=>{renderFreshness();schematic?.updateTime();},60*1000);
 setInterval(()=>{void refreshOccto();if(schematic)void loadDemand();},5*60*1000);
-// 30分ずつ戻る・進む（2026-10-04）。日をまたぐときは前日・翌日の収録分へ。最新より先と最古より前には進まない
+// 30分ずつ戻る・進む（2026-10-04）。日をまたぐときは前日・翌日の収録分へ。最新より先と最古より前には進まない。模式図の −・＋ も同じ（2026-12-30）
+function canStep(){const dates=availableDates(),k=dates.indexOf(day),ready=dayIndices().length>0;return {prev:ready&&!(hourIndex===0&&(k<0||k>=dates.length-1)),next:ready&&!(k<=0&&(!occtoDays[0]||hourIndex>=latestIndex(occtoDays[0])))};}
 function stepTime(delta:number){
  const dates=availableDates();let i=hourIndex+delta,date=day;
  if(i<0){const k=dates.indexOf(day)+1;if(k<=0||k>=dates.length)return;date=dates[k];i=47;}

@@ -14,10 +14,11 @@ export interface SchematicHost {
   facility(id: string): { name: string; kind: string; status?: string } | undefined;
   /** 南福光の計算値（北陸→中部が正） */
   nanpuku(): number | null;
-  time(): { date: string; dates: string[]; index: number; ready: boolean; status: string };
+  time(): { date: string; dates: string[]; index: number; ready: boolean; can: { prev: boolean; next: boolean }; status: string };
   /** 9エリアの需要（万kW）。表示中の時刻の値と、押したときの説明（1行ずつ） */
   demand(): { value: number | null; lines: string[] };
   setIndex(index: number): void;
+  step(delta: number): void;
   setDate(date: string): void;
   latest(): void;
   selected(): Picked | null;
@@ -74,7 +75,7 @@ type TieEls = { frame: SVGRectElement; dir: SVGTextElement; values: SVGTextEleme
 type Panel = { root: HTMLElement; x0: number; width: number; lines: (LineEls | null)[]; nodes: Map<string, { g: SVGGElement; face: SVGRectElement }>; nets: Map<string, SVGTextElement>; ties: Map<string, TieEls> };
 
 const HTML = `<header class="sch-head"><div class="sch-title"><h1>基幹系統 模式図（30分ごとの値）</h1><p>OCCTOの公表値をもとにした図です。リアルタイムではなく、OCCTOの画面でもありません</p></div>
-<div class="sch-time"><select class="sch-date" aria-label="実績日"></select><b class="sch-clock"></b><input class="sch-slider" type="range" min="0" max="47" aria-label="時刻（30分ごと）"><button type="button" class="sch-latest">最新</button></div>
+<div class="sch-time"><select class="sch-date" aria-label="実績日"></select><span class="sch-seg sch-step" role="group" aria-label="時刻（30分ごと）"><button type="button" class="sch-earlier" aria-label="30分前へ" title="30分前へ（押し続けると続けて戻る）">−</button><b class="sch-clock" aria-live="polite"></b><button type="button" class="sch-later" aria-label="30分後へ" title="30分後へ（押し続けると続けて進む）">＋</button></span><input class="sch-slider" type="range" min="0" max="47" aria-label="時刻（30分ごと）"><button type="button" class="sch-latest" title="需要と連系線もそろっている最新の時刻">最新</button></div>
 <div class="sch-demand"><button type="button" aria-expanded="false" aria-controls="sch-demand-note" title="押すと説明を表示"><small>9エリア需要</small><b></b><i>万kW</i></button><div id="sch-demand-note" class="sch-demand-note" hidden></div></div>
 <button type="button" class="sch-back"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 5l5-2 6 2 5-2v12l-5 2-6-2-5 2zM7 3v12M13 5v12"/></svg>地図に戻る</button>
 <div class="sch-tools"><span class="sch-seg" role="group" aria-label="並べ方"><button type="button" data-rows="1">横長</button><button type="button" data-rows="2">2段</button></span><span class="sch-seg" role="group" aria-label="大きさ" title="ホイールでも拡大・縮小できます"><button type="button" class="sch-out" aria-label="縮小">−</button><b class="sch-zoom">100%</b><button type="button" class="sch-in" aria-label="拡大">＋</button><button type="button" class="sch-reset">元に戻す</button></span></div></header>
@@ -204,8 +205,9 @@ export class SchematicView {
     const t = this.host.time(), select = this.q<HTMLSelectElement>('.sch-date'), key = t.dates.join();
     if (key !== this.dates) { this.dates = key; select.replaceChildren(...t.dates.map(d => new Option(d.replaceAll('-', '/'), d))); }
     if (select.value !== t.date) select.value = t.date;
-    this.q('.sch-clock').textContent = String(t.index >> 1).padStart(2, '0') + ':' + (t.index % 2 ? '30' : '00');
-    const slider = this.q<HTMLInputElement>('.sch-slider'); slider.value = String(t.index); slider.disabled = !t.ready;
+    const clock = this.q('.sch-clock'), text = String(t.index >> 1).padStart(2, '0') + ':' + (t.index % 2 ? '30' : '00'); if (clock.textContent !== text) clock.textContent = text;
+    const slider = this.q<HTMLInputElement>('.sch-slider'); slider.value = String(t.index); slider.setAttribute('aria-valuetext', text); slider.disabled = !t.ready;
+    this.q<HTMLButtonElement>('.sch-earlier').disabled = !t.can.prev; this.q<HTMLButtonElement>('.sch-later').disabled = !t.can.next;
     const d = this.host.demand(), box = this.q('.sch-demand'); box.querySelector('b')!.textContent = d.value === null ? '未確認' : NUMBER.format(d.value); box.querySelector('i')!.hidden = d.value === null;
     box.querySelector('.sch-demand-note')!.replaceChildren(...d.lines.map(t => { const p = document.createElement('p'); p.textContent = t; return p; }));
     const status = this.q('.sch-status'); if (status.textContent !== t.status) status.textContent = t.status; status.hidden = !t.status;
@@ -276,6 +278,14 @@ export class SchematicView {
 
   // ---- 操作 ----
   private showDemand(open: boolean) { this.q('.sch-demand-note').hidden = !open; this.q('.sch-demand button').setAttribute('aria-expanded', String(open)); }
+  /** 時刻の −・＋：1回押すと30分、押し続けると続けて動く */
+  private stepper(sel: string, delta: number) {
+    const b = this.q<HTMLButtonElement>(sel), signal = this.abort.signal; let timer = 0, held = false;
+    const stop = () => { clearTimeout(timer); timer = 0; }, run = () => { if (b.disabled) { stop(); return; } held = true; this.host.step(delta); if (b.disabled) stop(); else timer = window.setTimeout(run, 150); }; // 日をまたいで読み込み中になったら止める（離した合図が届かないことがある）
+    b.addEventListener('pointerdown', e => { held = false; stop(); if (e.button === 0) timer = window.setTimeout(run, 450); }, { signal });
+    for (const t of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(t, stop, { signal }); b.addEventListener('pointerleave', stop, { signal }); signal.addEventListener('abort', stop);
+    b.addEventListener('click', e => { if (held && e.detail) { held = false; return; } this.host.step(delta); }, { signal });
+  }
   private bind() {
     const s = this.stage, signal = this.abort.signal, on = (sel: string, f: () => void) => this.q(sel).addEventListener('click', f, { signal });
     on('.sch-back', () => this.host.close()); on('.sch-latest', () => this.host.latest()); on('.sch-prev', () => this.go(-1)); on('.sch-next', () => this.go(1));
@@ -284,6 +294,7 @@ export class SchematicView {
     on('.sch-demand button', () => this.showDemand(this.q('.sch-demand-note').hidden));
     document.addEventListener('pointerdown', e => { if (e.target instanceof Element && !e.target.closest('.sch-demand')) this.showDemand(false); }, { signal });
     this.q('.sch-slider').addEventListener('input', e => this.host.setIndex(Number((e.target as HTMLInputElement).value)), { signal });
+    this.stepper('.sch-earlier', -1); this.stepper('.sch-later', 1);
     this.q('.sch-date').addEventListener('change', e => this.host.setDate((e.target as HTMLSelectElement).value), { signal });
     const pick = (target: EventTarget | null) => {
       const e = target instanceof Element ? target.closest<SVGElement>('.sch-hit') : null; if (!e) { this.host.select(null); return; }
