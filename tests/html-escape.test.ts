@@ -178,6 +178,7 @@ const ALLOW: Record<string, Record<string, string>> = {
     "s.url ? externalLink(s.url, '').trim().replace('<a ', '<a class=\"dp-source-link\" aria-label=\"' + esc(s.label) + 'の出典を開く\" ') : '<span></span>'": HTML,
     "v.verification": HTML,
   },
+  'src/schematic.ts': {}, // 模式図：HTML は固定の文だけ。データの値は textContent・属性で入れる（2026-12-30 保留172）
   'src/change-plans.ts': {
     "t.label": DOWN,
     "t.raw": DOWN,

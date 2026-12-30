@@ -74,6 +74,7 @@ const DISCLAIMER = `
 <table class="legal-table">
 <tr><th>内容</th><th>出典</th></tr>
 <tr><td>潮流の実績・運用容量</td><td>電力広域的運営推進機関の ${link(OCCTO_URL, 'OCCTO 系統情報サービス')}。出典と加工表示を付けて収録しています</td></tr>
+<tr><td>9エリアの需要（模式図）</td><td>OCCTO 系統情報サービスの「電力使用状況（でんき予報）」の5分間隔の実績。10エリア計から沖縄を引いて計算しています</td></tr>
 <tr><td>送電線・設備の名称・接続・空容量など</td><td>各一般送配電事業者・電源開発の公表資料、OCCTO の公表資料（供給計画の取りまとめなど）</td></tr>
 <tr><td>発電所の情報</td><td>電源開発・各発電事業者の公表資料、日本卸電力取引所 ${link('https://hjks.jepx.or.jp/hjks/', '発電情報公開システム（HJKS）')}</td></tr>
 <tr><td>原子力の運転状態</td><td>${link('https://www.nra.go.jp/jimusho/operation_status.html', '原子力規制委員会「発電所の現在の運転状況」')}</td></tr>

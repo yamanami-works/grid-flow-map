@@ -87,6 +87,8 @@ const definitions=[
  ['nuclear-status','status','capacity-detail','nuclear-status.json',['nra'],'national'],
  // 原子力以外の号機の運転状態（HJKS 停止情報一覧、scripts/fetch-hjks-outages.mjs が1日1回取得。2026-11-24 保留149）。原子力と同じくハッシュを付けず毎回読む
  ['unit-outages','status','capacity-detail','unit-outages.json',['hjks'],'national'],
+ // 9エリアの需要（OCCTO の5分間隔値、scripts/fetch-demand.mjs。2026-12-30 保留172）。模式図を開いたときだけ読む。ハッシュを付けず毎回読む
+ ['demand','status','flow','demand.json',['occto'],'national'],
 ];
 const datasets=[];
 // version：潮流以外（地図・容量・設備）は中身のハッシュの先頭12桁。画面は ?v=<version> 付きで読み、ブラウザのキャッシュを使う（2026-10-10 表示速度の改善）。潮流は付けず毎回読む

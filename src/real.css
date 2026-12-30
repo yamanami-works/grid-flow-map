@@ -177,3 +177,8 @@
 .map-controls #real-locate[hidden]{display:none}
 /* 高さの低いスマホで潮流の欄を開くとボタン群を隠す（上の規則）。お知らせ欄も合わせて隠す */
 @media(max-width:760px) and (max-height:720px){#app.mobile-flow-open .real-workspace .locate-notice{display:none}}
+/* 模式図への切り替えボタン（2026-12-30）：題名と ⓘ の間の空白の中央。文字が入らない幅（390px 未満）では絵だけにする */
+.schematic-open{display:flex;align-items:center;gap:10px;height:44px;margin-inline:auto;padding:0 20px;border-radius:10px;font-size:15px;font-weight:600;white-space:nowrap;background:#174f40;color:#fff}.schematic-open:hover{background:#1f6552}.schematic-open:disabled{opacity:.55}.schematic-open svg{flex:none}.schematic-open+.header-right{margin-left:0}.so-short{display:none}.schematic-on body{overflow:hidden}.schematic-on .workspace{visibility:hidden}
+@media(max-width:1000px){.so-long{display:none}.so-short{display:inline}}
+@media(max-width:760px){.schematic-open{flex:none;padding:0 9px;font-size:14px}.schematic-open svg{display:none}}
+@media(max-width:389px){.schematic-open{width:40px;padding:0;justify-content:center}.schematic-open svg{display:block}.schematic-open .so-short{display:none}}

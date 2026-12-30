@@ -501,6 +501,18 @@
       "sourceIds": [
         "hjks"
       ]
+    },
+    {
+      "id": "demand",
+      "region": "national",
+      "purpose": "status",
+      "feature": "flow",
+      "access": "public",
+      "url": "./data/demand.json",
+      "schemaVersion": 1,
+      "sourceIds": [
+        "occto"
+      ]
     }
   ]
 }

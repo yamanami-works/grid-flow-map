@@ -69,8 +69,11 @@ test('main への push では取得しない（読み戻した前回分で配置
   assert.equal((yml.match(/update-all/g) ?? []).length, 1);
 });
 
-test('OCCTO の中間の証明書は取得（update-all）の手順にだけ追加の信頼先として渡し、証明書の検証を無効にする設定はどこにもない（2026-11-24）', () => {
-  assert.equal((yml.match(/NODE_EXTRA_CA_CERTS/g) ?? []).length, 1);
+test('OCCTO の中間の証明書は取得（update-all・fetch-demand）の2つの手順にだけ追加の信頼先として渡し、証明書の検証を無効にする設定はどこにもない（2026-11-24）', () => {
+  assert.equal((yml.match(/NODE_EXTRA_CA_CERTS/g) ?? []).length, 2);
+  // 需要の取得（2026-12-30 保留172）：潮流の取得の後・検証の前。push では読み戻しだけ
+  assert.match(build, /\n {6}- env:\n {10}DEMAND_MODE: \$\{\{ github\.event_name == 'push' && '--restore-only' \|\| '' \}\}\n {10}NODE_EXTRA_CA_CERTS: \$\{\{ github\.workspace \}\}\/config\/ca\/globalsign-gcc-r46-ov-tls-ca-2025\.pem\n {8}run: node scripts\/fetch-demand\.mjs "\$SITE_URL" \$DEMAND_MODE\n/);
+  assert.ok(build.indexOf('update-all.mjs') < build.indexOf('fetch-demand.mjs') && build.indexOf('fetch-demand.mjs') < build.indexOf('validate-flows.mjs'));
   const files = ['.github/workflows/publish.yml', ...readdirSync('scripts', {recursive: true}).filter(f => /\.(mjs|js|ts)$/.test(f)).map(f => 'scripts/' + f)];
   const off = /NODE_TLS_REJECT_UNAUTHORIZED|rejectUnauthorized|--insecure|curl -k\b/;
   assert.deepEqual(files.filter(f => off.test(readFileSync(f, 'utf8'))), []);

@@ -35,6 +35,7 @@ let catalog:DatasetManifest;
 import {compareCapacity} from './capacity-comparison';
 import {latestIndex} from './occto-time';
 import {FlowParticles,type Particle} from './flow-canvas';
+import {particleLook,MAP_PALETTE} from './flow-particle';
 import { capacityUsageInfo, combinedRowGroups, isWorkCapacity } from './occto-domain';
 import { referenceFlowPath,flowBranches,offRowAt,offRowEnds } from './flow-path';
 import L from 'leaflet';
@@ -54,6 +55,9 @@ import type { Geography, GeoLine, GeoFacility, OfficialResearch, ActualLine, For
 import { legalLinksHtml, LEGAL_DIALOG_HTML, bindLegal } from './legal';
 import { bindOutsideTapClose } from './mobile-panels';
 import { verifiedDay } from './flow-hash';
+import { nanpukuFlow } from './schematic-flow';
+import type { SchematicView, HostLine } from './schematic';
+import { demandAt, demandLines, demandStale, isDemand, type Demand } from './demand';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const esc = escapeHtml;
@@ -195,7 +199,7 @@ const currentLabel = (g: GeoLine) => ({ ac: '交流', dc: '直流 DC', unknown: 
 const routeColor = (line: GeoLine) => voltageColor(line, 'trunk');
 const initial = new URLSearchParams(location.search).get('view');
 $('#app').innerHTML = `
-<header class="topbar"><div class="brand"><div class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.5 2 4.5 13.6h6.1L9.4 22l10.1-12.6h-6.2z"/></svg></div><div><span class="wordmark">でんきの道<span class="brand-slash">/</span></span><span class="brand-title">全国の送電線と<wbr>潮流を<br class="brand-br">地図で可視化</span></div></div><div class="header-right"><button id="real-about" class="icon-button" aria-label="出典と収録状況">ⓘ</button></div></header>
+<header class="topbar"><div class="brand"><div class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.5 2 4.5 13.6h6.1L9.4 22l10.1-12.6h-6.2z"/></svg></div><div><span class="wordmark">でんきの道<span class="brand-slash">/</span></span><span class="brand-title">全国の送電線と<wbr>潮流を<br class="brand-br">地図で可視化</span></div></div><button id="schematic-open" class="schematic-open" type="button" aria-label="基幹系統の模式図を見る" disabled><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h14M4 16h14M6 6v10M16 6v10"/><g fill="currentColor" stroke="none"><circle cx="5" cy="6" r="2.6"/><circle cx="17" cy="6" r="2.6"/><circle cx="5" cy="16" r="2.6"/><circle cx="17" cy="16" r="2.6"/></g></svg><span class="so-long">基幹系統の模式図を見る</span><span class="so-short">模式図</span></button><div class="header-right"><button id="real-about" class="icon-button" aria-label="出典と収録状況">ⓘ</button></div></header>
 <main class="workspace real-workspace"><aside class="sidebar" aria-label="実設備と公開データを探す">
 <div id="region-controls"><label>地域 <select id="region-select"><option value="national" selected>全国</option><option value="hokkaido">北海道</option><option value="tohoku">東北</option><option value="tokyo">東京</option><option value="chubu">中部</option><option value="hokuriku">北陸</option><option value="kansai">関西</option><option value="chugoku">中国</option><option value="shikoku">四国</option><option value="kyushu">九州</option><option value="tie">連系線</option></select></label></div><details class="primary-links"><summary>このエリアの一次情報</summary>${occtoLink()}<span>${esc(regionSourceNote)}</span>${primarySources.map(source => externalLink(source.url, source.label)).join('')}</details><div class="display-settings"><details id="reading-guide"><summary>見方を開く</summary><div id="settings-voltage-legend"></div><p class="guide-head">線</p><ul><li>線色＝電圧</li><li>線幅＝地域の基幹階級に応じた表示<br>（容量や潮流量ではありません。同じ275kVでも地域で幅が異なります）</li><li>直流（DC）＝赤紫（色は上の見本のとおり。線種は交流と同じ）</li><li>実線＝架空送電線、点線＝地中送電線</li><li>直線＝両端は分かるがルート不明<br>（地中は点線、地中・架空の別が不明なものは破線）</li></ul><p class="guide-head">参考使用率</p><ul><li>参考使用率＝公表実績の絶対値 ÷ 同日最大需要時の運用容量（アプリ独自の区分）</li></ul></details><div class="section-title">対象電圧 <span>kV</span></div><div class="voltage-filters" id="real-voltage"></div>
 <fieldset class="layer-options"><legend>設備の種類</legend><label><input type="checkbox" data-kind="substation" checked/>□ 変電所</label><label><input type="checkbox" data-kind="switchyard" checked/>◇ 開閉所</label><label><input type="checkbox" data-kind="plant" checked/>● 発電所</label><div class="legend-plant-sources">${PLANT_SOURCES.map(s=>`<span>${facilitySymbol('plant',s.key)}${s.label}</span>`).join('')}<span><span class="facility-plant" style="display:inline-flex">${facilitySymbol('plant')}</span>不明</span></div><label><input type="checkbox" data-kind="converter" checked/>${facilitySymbol('converter')} 変換所</label><label class="facility-customer"><input type="checkbox" data-kind="customer" checked/>${facilitySymbol('customer')} 需要家</label></fieldset>
@@ -404,14 +408,10 @@ function drawFlowOverlay(showing: GeoLine[]) {
   if(still)zero++;
   const info=flowBasis==='occto'?occtoUsageInfo(record,mw):null; // 1行につき1回だけ求める
   const usageBand=info ? band(info.usage) : forecast ? band(forecastUsage(forecast)) : 'low';
-  const color=usageBand==='low' ? '#fff' : colors[usageBand];
-  // 容量不明の塗りは凡例と同じ明るい灰。止まった粒子も同じ塗り（2026-11-07：0MWかつ容量不明だけ濃い灰 colors.unknown になっていたのを統一）
-  const fill=usageBand==='unknown'?'#d3d9de':color;
   // 粒子は線より細く重ねる。ただし直流は細い線と白い縁取りに埋もれるため、線より1px太くする（2026-10-23、src/line-style.ts）
   const pw=Math.min(...matchedLines.map(line=>particleWidth(line.voltageKV,lineWidthProfile(line,hokkaidoGeography?.lines??[],shikokuGeography?.lines??[]),line.currentType)));
-  // 容量不明（灰色）の粒子は濃い縁を付ける。灰色のままだと薄い色の線や500kVの青の上で見えなくなる（越美幹線・飛騨分岐線など、2026-10-02）
-  // 100%超（紫）は太く・点滅させ、濃い紫の縁を付ける（色だけに頼らない。2026-10-10）
-  particles.push(still?{latlngs:oriented as [number,number][],color:fill,weight:pw,still,...(usageBand==='unknown'?{edge:{color:'#2f3a44',weight:pw+2.5}}:{})}:usageBand==='over'?{latlngs:oriented as [number,number][],color,weight:pw+2,blink:true,edge:{color:'#3d1259',weight:pw+5}}:{latlngs:oriented as [number,number][],color:fill,weight:pw,...(usageBand==='unknown'?{edge:{color:'#2f3a44',weight:pw+2.5}}:{})});
+  // 色・縁・点滅は src/flow-particle.ts（模式図と共通）
+  particles.push({latlngs:oriented as [number,number][],...particleLook(usageBand,still,pw,MAP_PALETTE)});
   count++;
  }
  flowCanvas.setParticles(particles);
@@ -451,6 +451,7 @@ function highlightSelected() {
 // 操作の流れ（クリック→詳細表示→拡大）は同じ。続けて別のものを選んだら、古い拡大は取り消して新しい選択だけ拡大する
 let focusTicket=0;
 function focusSelection() {
+  if(schematic)return; // 模式図では地図を動かさない
   const ticket=++focusTicket;
   requestAnimationFrame(()=>setTimeout(()=>{if(ticket===focusTicket)focusSelectionNow();},0));
 }
@@ -824,11 +825,11 @@ function wireDetail(detail: HTMLElement) {
   detail.querySelectorAll<HTMLButtonElement>('[data-dp-notes]').forEach(b => { const list = b.nextElementSibling as HTMLElement; const show = () => { list.hidden = !notesOpen; b.setAttribute('aria-expanded', String(notesOpen)); }; show(); b.onclick = () => { notesOpen = !notesOpen; show(); }; });
   detail.querySelectorAll<HTMLButtonElement>('[data-goto-facility]').forEach(b => b.onclick = () => gotoFacility(b.dataset.gotoFacility!));
   detail.querySelectorAll<HTMLButtonElement>('[data-goto-line]').forEach(b => b.onclick = () => gotoLine(b.dataset.gotoLine!));
-  detail.querySelectorAll<HTMLButtonElement>('[data-endpoint]').forEach(b => b.onclick = () => { const point = geography?.lines.find(l=>l.id===selectedId)?.connections?.find(e=>e.node===Number(b.dataset.endpoint)); if(point) map.setView(point.position,15); });
+  detail.querySelectorAll<HTMLButtonElement>('[data-endpoint]').forEach(b => b.onclick = () => { const point = geography?.lines.find(l=>l.id===selectedId)?.connections?.find(e=>e.node===Number(b.dataset.endpoint)); if(point) onMap(()=>map.setView(point.position,15)); });
   const physical = detail.querySelector<HTMLButtonElement>('#inspect-physical');
-  if (physical) physical.onclick = () => { showConnected = !showConnected; renderDetail(); highlightSelected(); focusSelection(); };
+  if (physical) physical.onclick = () => onMap(() => { showConnected = !showConnected; renderDetail(); highlightSelected(); focusSelection(); });
   const inspect = detail.querySelector<HTMLButtonElement>('#inspect-connected');
-  if (inspect) inspect.onclick = () => { showConnected = !showConnected; renderDetail(); highlightSelected(); focusSelection(); };
+  if (inspect) inspect.onclick = () => onMap(() => { showConnected = !showConnected; renderDetail(); highlightSelected(); focusSelection(); });
   const close = detail.querySelector<HTMLButtonElement>('#real-detail-close');
   if (close) close.onclick = () => { selectedId = null; renderSelection(); };
   detail.querySelectorAll<HTMLButtonElement>('[data-official]').forEach(b => b.onclick = () => { mode = b.dataset.recordMode === 'forecast' ? 'forecast' : 'actual'; $<HTMLSelectElement>('#data-mode').value = mode; selectedId = b.dataset.official!; query = ''; $<HTMLInputElement>('#real-search').value = ''; render(); });
@@ -866,6 +867,7 @@ function renderTime() {
 function render() { renderNetwork(); }
 function renderNetwork() {
   if(booting)return;
+  if(schematic||schematicOpening){renderSchematic();return;}
   if(pilot?.active){pilot.setFacilities(visibleKinds.has('substation'));pilot.render();return;}
   renderTime(); renderList(); drawNetwork(); renderDetail();
   renderSummary();
@@ -873,6 +875,7 @@ function renderNetwork() {
 // 選択の変更：強調表示・一覧と設備マーカーの選択状態・詳細パネルだけ
 function renderSelection() {
   if(booting)return;
+  if(schematic){renderDetail();schematic.updateSelection();return;}
   if(pilot?.active){pilot.render();return;}
   document.querySelectorAll<HTMLElement>('#real-results [data-record]').forEach(b=>b.classList.toggle('selected',b.dataset.record===selectedId));
   syncFacilityMarkers();
@@ -882,6 +885,7 @@ function renderSelection() {
 // 時刻・潮流の変更：時刻欄・一覧の数値・粒子・詳細パネルだけ（線・設備は描き直さない）
 function renderFlow() {
   if(booting)return;
+  if(schematic||schematicOpening){renderSchematic();return;}
   if(pilot?.active){pilot.render();return;}
   renderTime(); renderListValues(); drawFlowOverlay(lastShowing); renderDetail(); renderSummary();
   if(flowLoading===day){$('#flow-key-status').textContent='潮流データを読み込み中（'+day+'）';$('#flow-basis-method').textContent='―';$('#flow-basis-count').textContent='表示中の区間：―';}
@@ -1242,6 +1246,7 @@ function statusDetails(messages:{text:string;kind:string;missing:boolean}[],row:
  details.append(summary,row('取得した時刻は日本時間','footer-sub'),...messages.map(m=>row(m.text,'footer-row')));
  return details;
 }
+let stoppedAreas:string[]=[];// 更新が止まっている・取得に失敗した地域（模式図の1行にも出す）
 function renderFreshness(){
  const thisYear=jstParts(new Date()).year;
  const jst=(s:string|null|undefined)=>{const t=s?new Date(s):null;if(!t||!Number.isFinite(t.getTime()))return '未確認';const p=jstParts(t);return (p.year!==thisYear?p.year+'/':'')+p.month+'/'+p.day+' '+p.hour+':'+p.minute;};
@@ -1258,13 +1263,85 @@ function renderFreshness(){
  if((region==='national'||region==='kyushu')&&kyushuGeography)messages.push(report('九州',kyushuDays,kyushuFailed));
  // 連系線（OCCTO 連系線潮流実績、scripts/update-ties.mjs）
  if(tieDays.length&&occtoDays.some(d=>d.actual.lines.some(l=>l.id.startsWith('tie-'))))messages.push(report('連系線',tieDays,tieFailed,true));
+ stoppedAreas=messages.filter(m=>m.kind!=='ok').map(m=>m.text.split('：')[0]);
  // 2026-11-03：出典・表示中の実績時刻・地域ごとの更新状況を行に分ける。値は textContent で入れる
  const shown=selectedTime.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
  const footer=$('#real-footer'),row=(text:string,cls:string)=>{const el=document.createElement('div');el.className=cls;el.textContent=text;return el;};
  footer.replaceChildren(row('出典：OCCTO系統情報サービス（本アプリで加工）','footer-source'),row('区間の照合・参考使用率は本アプリで算出','footer-sub'),row('表示中の実績：'+(shown?+shown[1]+'/'+(+shown[2])+'/'+(+shown[3])+' '+(+shown[4])+':'+shown[5]:selectedTime)+' JST','footer-time'),...(messages.length?[statusDetails(messages,row)]:[]));
 }
-setInterval(()=>{renderFreshness();},60*1000);
-setInterval(()=>void refreshOccto(),5*60*1000);
+// ---- 基幹系統 模式図（2026-12-30。src/schematic.ts、docs/RULES.md 4節「模式図」） ----
+// 地図と同じ全国のデータ・日時・詳細パネルを使う。開いている間は地図の描き直しと粒子を止め、閉じたら元の地域・選択・位置に戻す（日時は引き継ぐ）
+let schematic:SchematicView|null=null,schematicOpening=false;
+let schematicBack:{region:RegionId;mode:Mode;query:string;search:string;selectedId:string|null;pilot:boolean;center:L.LatLng;zoom:number}|null=null;
+let schematicRows:{actual:unknown;lines:Map<string,GeoLine>;hits:Map<string,{g:GeoLine;row:ActualLine|null}>}|null=null;
+function schematicLine(ids:string[]):HostLine|null{
+ if(!schematicRows||schematicRows.actual!==official?.actual)schematicRows={actual:official?.actual,lines:schematicRows?.lines??new Map((geography?.lines??[]).map(l=>[l.id,l])),hits:new Map()};
+ let hit=schematicRows.hits.get(ids[0]);
+ if(!hit){const gs=ids.map(id=>schematicRows!.lines.get(id)).filter((g):g is GeoLine=>!!g);if(!gs.length)return null;const found=gs.map(g=>({g,row:lineActual(g)??null}));hit=found.find(x=>x.row)??found[0];schematicRows.hits.set(ids[0],hit);}
+ const {g,row}=hit,mw=row?.values[timeIndex()]??null,info=row&&mw!==null?occtoUsageInfo(row,mw):null;
+ return {id:g.id,name:g.name,voltageKV:g.voltageKV,bold:g.currentType!=='dc'&&(g.voltageKV>=500||g.voltageKV===275&&!!hokkaidoGeography?.lines.some(l=>l.id===g.id)),row,mw,usage:info?.usage??null,capacityMW:info?.capacityMW??null,total:!!row&&!!tieFlowGroupNote(row.id),estimated:flowEstimated(row??undefined)};
+}
+// 9エリアの需要（public/data/demand.json）：模式図を開いたときと、開いている間の5分ごとの更新で読む（地図だけの利用では読まない）
+let demand:Demand|null=null;
+async function loadDemand(){
+ try{const r=await safeFetch('demand');if(!r.ok)throw Error('HTTP '+r.status);const d:unknown=await r.json();if(!isDemand(d))throw Error('形が違う');demand=d;}
+ catch(error){console.info('需要を読み込めません（前の値のまま）。',error);}
+ schematic?.updateTime();
+}
+const schematicStatus=()=>{
+ if(flowLoading===day)return '潮流データを読み込んでいます…';
+ if(flowLoadFailed===day&&!occto)return '潮流データを読み込めませんでした。';
+ return (stoppedAreas.length?'更新が止まっています：'+(stoppedAreas.length>=10?'すべての地域':stoppedAreas.join('・'))+'。図は最後に取得できたデータです。':'')+(followLatest&&demandStale(demand,Date.now())?'9エリアの需要の更新が止まっています。':'');
+};
+function renderSchematic(){renderTime();renderDetail();schematic?.update();}
+async function openSchematic(){
+ if(booting||schematic||schematicOpening||!baseGeography||mapLoadFailed)return;
+ const button=$<HTMLButtonElement>('#schematic-open');button.disabled=true;schematicOpening=true;
+ let View:typeof SchematicView;
+ try{({SchematicView:View}=await import('./schematic'));}catch(error){console.info('模式図を読み込めません。',error);schematicOpening=false;button.disabled=false;render();$('#real-map-status').textContent='模式図を読み込めませんでした。通信を確かめて、もう一度押してください。';$('#real-map-status').hidden=false;return;}
+ closeMobileFlow();closeMobileLayers();closeMobileBrowse();
+ schematicBack={region,mode,query,search:'',selectedId,pilot:!!pilot?.active,center:map.getCenter(),zoom:map.getZoom()};
+ if(pilot?.active)togglePilot(false);
+ schematicBack.search=$<HTMLInputElement>('#real-search').value;
+ regionVoltages.set(region,new Set(voltages));selectedId=null;picked=null;showConnected=false;
+ for(const layer of [flowOverlay,flowCanvas])layer.remove();
+ if(region!=='national'){region='national';syncRegion();}
+ schematicRows=null;
+ schematic=new View({
+  line:schematicLine,facility:id=>geography?.facilities.find(f=>f.id===id),
+  nanpuku:()=>{const of=(days:OcctoSnapshot[])=>days.find(d=>d.date===day),h=of(hokurikuDays),c=of(chubuDays),t=official?.actual.times[timeIndex()];if(!occto||!h||!c||!t)return null;const i=h.actual.times.indexOf(t);return i<0||c.actual.times[i]!==t?null:nanpukuFlow(h.actual.lines,c.actual.lines,i);},
+  time:()=>{const dates=availableDates();return {date:day,dates:dates.includes(day)?dates:[...dates,day].sort().reverse(),index:hourIndex,ready:dayIndices().length>0,status:schematicStatus()};},
+  demand:()=>({value:demandAt(demand,day,hourIndex),lines:demandLines(demand,day,hourIndex)}),
+  setIndex:i=>{followLatest=false;hourIndex=i;renderFlow();},setDate:selectFlowDate,latest:()=>$('#latest-flow').click(),
+  selected:()=>selectedId&&(mode==='geo'||mode==='facility')?{kind:mode==='geo'?'line':'facility',id:selectedId}:null,
+  select:p=>{if(p){mode=p.kind==='line'?'geo':'facility';$<HTMLSelectElement>('#data-mode').value=mode;picked=null;showConnected=false;}selectedId=p?.id??null;renderSelection();},
+  close:()=>closeSchematic(),
+ },$('#app'));
+ schematicOpening=false;button.disabled=false;
+ schematic.wrap.append($('#detail'));$('.topbar').inert=true;$('.workspace').inert=true;document.documentElement.classList.add('schematic-on');
+ renderTime();renderDetail(); // 図の値は作ったときに入っている
+ void loadDemand();
+ // 地域の表示で過去日を見ていたとき：ほかの地域のその日のデータはまだ読んでいない
+ if(!followLatest){const date=day,p=ensureFlowDate(date);if(p){selectRegionTime(false);renderFlow();void p.then(()=>{if(day===date){selectRegionTime(false);renderFlow();}});}}
+}
+/** stay：選んだ線・設備を地図で見せるとき（全国のまま、選択も残す） */
+function closeSchematic(stay=false){
+ const back=schematicBack;if(!schematic||!back)return;
+ $('.map-area').append($('#detail'));schematic.destroy();schematic=null;schematicBack=null;schematicRows=null;
+ $('.topbar').inert=false;$('.workspace').inert=false;document.documentElement.classList.remove('schematic-on');
+ for(const layer of [flowOverlay,flowCanvas])layer.addTo(map);
+ if(stay){query='';}else{region=back.region;mode=back.mode;query=back.query;selectedId=back.selectedId;}
+ $<HTMLSelectElement>('#region-select').value=region;$<HTMLSelectElement>('#data-mode').value=mode;$<HTMLInputElement>('#real-search').value=stay?'':back.search;
+ if(region!=='national')syncRegion();else render();
+ if(!stay&&back.pilot)togglePilot(true);
+ if(!stay)map.setView(back.center,back.zoom,{animate:false});
+ $('#schematic-open').focus({preventScroll:true});
+}
+/** 詳細パネルの中の、地図を動かすボタン：模式図では地図に戻ってから動かす */
+function onMap(action:()=>void){if(schematic)closeSchematic(true);action();}
+$('#schematic-open').onclick=()=>void openSchematic();
+setInterval(()=>{renderFreshness();schematic?.updateTime();},60*1000);
+setInterval(()=>{void refreshOccto();if(schematic)void loadDemand();},5*60*1000);
 // 30分ずつ戻る・進む（2026-10-04）。日をまたぐときは前日・翌日の収録分へ。最新より先と最古より前には進まない
 function stepTime(delta:number){
  const dates=availableDates();let i=hourIndex+delta,date=day;
@@ -1303,7 +1380,7 @@ $('#real-about').onclick = () => { $<HTMLDialogElement>('#real-info').showModal(
 $('#real-info-close').onclick = () => $<HTMLDialogElement>('#real-info').close();
 bindLegal();
 new ResizeObserver(() => map.invalidateSize()).observe($('#map'));
-void load().then(async()=>{baseGeography=geography;tohokuDays=occtoDays;await loadPilot();await loadHokkaido();await loadTokyo();await loadChubu();await loadHokuriku();await loadKansai();await loadChugoku();await loadShikoku();await loadKyushu();for(const g of [baseGeography,hokkaidoGeography,tokyoGeography,chubuGeography,hokurikuGeography,kansaiGeography,chugokuGeography,shikokuGeography,kyushuGeography])if(g){applyStatus(g.lines);applyStatus(g.facilities);annotateEvidence(g.lines);}applyStatus(dcScopeLines);annotateEvidence(dcScopeLines);shareLowerData();booting=false;syncRegion();fitAll();
+void load().then(async()=>{baseGeography=geography;tohokuDays=occtoDays;await loadPilot();await loadHokkaido();await loadTokyo();await loadChubu();await loadHokuriku();await loadKansai();await loadChugoku();await loadShikoku();await loadKyushu();for(const g of [baseGeography,hokkaidoGeography,tokyoGeography,chubuGeography,hokurikuGeography,kansaiGeography,chugokuGeography,shikokuGeography,kyushuGeography])if(g){applyStatus(g.lines);applyStatus(g.facilities);annotateEvidence(g.lines);}applyStatus(dcScopeLines);annotateEvidence(dcScopeLines);shareLowerData();booting=false;syncRegion();fitAll();$<HTMLButtonElement>('#schematic-open').disabled=false;
  // 計測用の目印（2026-10-10 表示速度の改善）：地図の描画まで＝grid:map-ready、潮流まで描き終えた起動完了＝grid:ready
  performance.mark('grid:map-ready');void refreshOccto().then(()=>performance.mark('grid:ready'));}).catch(error => { booting=false; mapLoadFailed=true; if(!$('#change-plans-panel').hidden)renderPlans(); $('#dataset-summary').textContent = `読込エラー：${error instanceof Error ? error.message : '不明'}`; });
 

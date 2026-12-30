@@ -1,0 +1,70 @@
+// 9エリア（沖縄を除く）の需要：OCCTO の「でんき予報」の5分間隔の実績を読み、30分ごとの値にする（2026-12-30 保留172 オーナー承認、docs/RULES.md 5節）。
+// 9エリアの値＝エリア計（10エリア）−沖縄。0・空欄は「まだ値がない」として null（欠測）。0 で埋めない。ここは読み取りと検証だけで、通信はしない（取得は fetch-demand.mjs）
+import {inflateRawSync} from 'node:zlib';
+
+export const DEMAND_NAME = 'OCCTO 系統情報サービス（需給関連情報 需要実績・5分間隔値）', DEMAND_URL = 'https://occtonet3.occto.or.jp/public/dfw/RP11/OCCTO/SD/LOGIN_login';
+/** 残す日数。画面で選べる30日＋日付が変わった直後（新しい日の値がまだない間）の1日 */
+export const KEEP_DAYS = 31;
+const MIN = 3000, MAX = 20000; // 9エリア計としてありえる範囲（万kW）
+const EXPECTED_TIMES = Array.from({length: 288}, (_, i) => String(Math.floor(i / 12)).padStart(2, '0') + ':' + String(i % 12 * 5).padStart(2, '0'));
+
+/** ZIP の中の1つのファイルを取り出す（ZIP でなければそのまま）。1つでない・大きすぎる・形が違うものは失敗 */
+export function unzipSingle(bytes, maxBytes = 1024 * 1024) {
+  const b = Buffer.from(bytes);
+  if (b.length < 4 || b.readUInt32LE(0) !== 0x04034b50) { if (b.length > maxBytes) throw Error('大きすぎる'); return b; }
+  const end = b.lastIndexOf(Buffer.from('504b0506', 'hex'));
+  if (end < 0 || end + 22 > b.length || b.readUInt16LE(end + 10) !== 1) throw Error('ZIP の中のファイルが1つでない');
+  const dir = b.readUInt32LE(end + 16);
+  if (dir + 46 > b.length || b.readUInt32LE(dir) !== 0x02014b50) throw Error('ZIP の形が違う');
+  const method = b.readUInt16LE(dir + 10), size = b.readUInt32LE(dir + 20), full = b.readUInt32LE(dir + 24), local = b.readUInt32LE(dir + 42);
+  if (full > maxBytes) throw Error('ZIP の中のファイルが大きすぎる');
+  if (local + 30 > b.length || b.readUInt32LE(local) !== 0x04034b50) throw Error('ZIP の形が違う');
+  const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28), part = b.subarray(start, start + size);
+  if (part.length !== size) throw Error('ZIP が途中で切れている');
+  const out = method === 0 ? part : method === 8 ? inflateRawSync(part, {maxOutputLength: maxBytes}) : null;
+  if (!out || out.length !== full) throw Error('ZIP を展開できない');
+  return out;
+}
+
+/** でんき予報の CSV（Shift_JIS）から、その日の5分間隔の実績288個（万kW。値なしは null） */
+export function parseDemandCsv(bytes, date) {
+  const lines = new TextDecoder('shift_jis', {fatal: true}).decode(bytes).trim().split(/\r?\n/);
+  const heads = lines.flatMap((l, i) => l.normalize('NFKC').startsWith('DATE,TIME,当日実績(5分間隔値)(万kW)') ? [i] : []);
+  if (heads.length !== 1) throw Error('5分間隔値の見出しが違う');
+  const rows = lines.slice(heads[0] + 1).map(l => l.split(','));
+  if (rows.length !== 288) throw Error('5分間隔値が288行でない：' + rows.length);
+  return rows.map((r, i) => {
+    if (r[0] !== date.replaceAll('-', '/') || r[1].padStart(5, '0') !== EXPECTED_TIMES[i]) throw Error(`日付・時刻が違う：${i + 1}行目`);
+    const v = (r[2] ?? '').trim(); if (v === '' || v === '-') return null;
+    if (!/^\d{1,6}$/.test(v)) throw Error(`数値でない：${i + 1}行目`);
+    return Number(v) || null;
+  });
+}
+
+/** 9エリアの30分ごとの値48個（毎時0分・30分の5分間隔値。どちらかが欠測なら null） */
+export function nineAreas(all, okinawa) {
+  return Array.from({length: 48}, (_, i) => {
+    const a = all[i * 6], o = okinawa[i * 6]; if (a == null || o == null) return null;
+    const v = a - o; if (v < MIN || v > MAX) throw Error('9エリアの需要がありえない値：' + v + '万kW');
+    return v;
+  });
+}
+export const count = values => values.filter(v => v !== null).length;
+
+export function validateDemand(d) {
+  if (d?.schemaVersion !== 1 || d.unit !== '万kW' || d.source?.name !== DEMAND_NAME || d.source?.url !== DEMAND_URL || !Array.isArray(d.days) || !d.days.length || d.days.length > KEEP_DAYS) throw Error('demand の形が違う');
+  d.days.forEach((x, i) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date) || Number.isNaN(Date.parse(x.date)) || i && x.date <= d.days[i - 1].date) throw Error('demand の日付が違う：' + x.date);
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+09:00$/.test(x.retrievedAt) || ![x.sha256?.all, x.sha256?.okinawa].every(h => /^[0-9a-f]{64}$/.test(h ?? ''))) throw Error('demand の取得の記録が違う：' + x.date);
+    if (!Array.isArray(x.values) || x.values.length !== 48 || !x.values.every(v => v === null || Number.isInteger(v) && v >= MIN && v <= MAX)) throw Error('demand の値が違う：' + x.date);
+  });
+  return d;
+}
+/** 日ごとに合わせる。同じ日は値の数が多い方、同じ数なら新しく取った方（取り直しで値が減っても、前にあった値を消さない）。新しい KEEP_DAYS 日だけ残す */
+export function mergeDays(...lists) {
+  const m = new Map();
+  for (const x of lists.flat()) { const o = m.get(x.date), a = count(x.values), b = o ? count(o.values) : -1; if (a > b || a === b && x.retrievedAt > o.retrievedAt) m.set(x.date, x); }
+  return [...m.values()].sort((a, b) => a.date < b.date ? -1 : 1).slice(-KEEP_DAYS);
+}
+export const document = days => validateDemand({schemaVersion: 1, source: {name: DEMAND_NAME, url: DEMAND_URL}, unit: '万kW', days});
+export const stringify = d => { const {days, ...head} = d; return JSON.stringify(head).slice(0, -1) + ',"days":[\n' + days.map(x => JSON.stringify(x)).join(',\n') + '\n]}\n'; };

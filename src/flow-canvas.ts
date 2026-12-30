@@ -2,12 +2,9 @@
 // 以前は粒子1本ごとにSVGの線を作り、CSSで破線をずらすアニメーション（全国で約400本）にしていたため、毎フレーム全体を描き直していた。
 // 見た目は同じ（破線 2・19px、1.2秒で42pxずれる、丸い端、容量不明は濃い縁）。地図の移動・拡大縮小中と、タブが裏にあるときは止める。
 import L from 'leaflet';
-// blink：運用容量の100%超（2026-10-10）。色に加えて太さと点滅でも区別する（動きを減らす設定では点滅しない）
-// still：潮流0MW（OCCTOの原本が「0」）。流れがないので粒子を動かさない（2026-10-10）
-export type Particle = { latlngs: [number, number][]; color: string; weight: number; edge?: { color: string; weight: number }; blink?: boolean; still?: boolean };
-const DASH = [2, 19], PERIOD = 21, SPEED = 42 / 1.2; // px/秒（CSS の stroke-dashoffset:-42 を 1.2秒）
-// 描き直しは毎秒20回まで（2026-10-10 表示速度の改善。動く速さは時刻から計算するので見た目の速さは同じ）。動く粒子・点滅がなければ1回描いたら止める
-const FRAME_MS = 50;
+import {drawParticles, FRAME_MS, type ParticleLook} from './flow-particle';
+export type Particle = { latlngs: [number, number][] } & ParticleLook;
+// 動く粒子・点滅がなければ1回描いたら止める（2026-10-10）
 export class FlowParticles extends L.Layer {
   private items: Particle[] = [];
   private projected: { pts: L.Point[]; p: Particle }[] = [];
@@ -50,12 +47,6 @@ export class FlowParticles extends L.Layer {
   private draw(t: number) {
     const ctx = this.ctx, c = this.canvas; if (!ctx || !c) return; this.last = t;
     ctx.clearRect(0, 0, c.width, c.height);
-    const offset = -((t - this.start) / 1000 * SPEED / (this.slow ? 3.3 : 1)) % PERIOD;
-    ctx.setLineDash(DASH); ctx.lineDashOffset = offset; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    const stroke = (pts: L.Point[], color: string, width: number) => { ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(); };
-    const pulse = this.slow ? 1 : 0.35 + 0.65 * (0.5 + 0.5 * Math.sin((t - this.start) / 1000 * Math.PI * 2 / 0.8));
-    for (const { p, pts } of this.projected) if (p.edge) { ctx.globalAlpha = p.blink ? pulse : 1; ctx.lineDashOffset = p.still ? 0 : offset; stroke(pts, p.edge.color, p.edge.weight); }
-    for (const { p, pts } of this.projected) { ctx.globalAlpha = p.blink ? pulse : 1; ctx.lineDashOffset = p.still ? 0 : offset; stroke(pts, p.color, p.weight); }
-    ctx.globalAlpha = 1;
+    drawParticles(ctx, this.projected, t - this.start, this.slow);
   }
 }
