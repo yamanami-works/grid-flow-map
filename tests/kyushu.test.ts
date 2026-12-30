@@ -1,11 +1,16 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {createHash} from 'node:crypto';
-import {reviewedKyushuDay} from '../src/kyushu-domain.ts';import {referenceFlowPath} from '../src/flow-path.ts';
+import {reviewedKyushuDay} from '../src/kyushu-domain.ts';import {pairs} from '../src/kyushu-pairs.ts';import {referenceFlowPath} from '../src/flow-path.ts';
 import {typicalDay} from '../scripts/flow-shape.mjs';// いつもの表の形の最新の日（保留93。最新日だけ形が違う日に落ちないように）
 const read=(p:string)=>JSON.parse(readFileSync(p,'utf8'));
 const d=read('public/data/kyushu-trunk.json'),flow=read('public/data/kyushu-flow.json');
 const latest=typicalDay(flow);
-test('all 71 OCCTO Kyushu rows (500kV 12, 220kV 59) map to a drawn route, including names with full-width spaces (海　崎　線)',()=>{
- const day=reviewedKyushuDay(latest);const rows=day.actual.lines;assert.equal(rows.length,71);
+// OCCTOの九州の表から 2026-12-19 以降なくなった行（原因は未確認）。なくてよいのはこの行だけで、ほかの行の欠けは失敗にする。行が戻れば71行として確かめる（保留174、2026-12-30 オーナー指示）。
+// 検証の「表の形の変化」の警告は、70行がいつもの形（30日で最も多い形。2027-01-02ごろの見込み）になるまでしか出ない
+const MAY_BE_ABSENT=['新鹿児島線'];
+test('all 71 OCCTO Kyushu rows (500kV 12, 220kV 59; 新鹿児島線 may be absent) map to a drawn route, including names with full-width spaces (海　崎　線)',()=>{
+ const day=reviewedKyushuDay(latest);const rows=day.actual.lines;
+ const absent=pairs.filter(p=>!rows.some((r:any)=>r.name===p[1]&&r.voltageKV===p[2])).map(p=>p[1]);assert.deepEqual(absent.filter(n=>!MAY_BE_ABSENT.includes(n)),[],'欠けてよい行のほかに欠けがない');
+ assert.equal(pairs.length,71);assert.equal(rows.length,71-absent.length);
  assert.equal(rows.filter((r:any)=>r.voltageKV===500).length,12);
  for(const r of rows)assert.ok(referenceFlowPath(r,d.lines,false),r.name);
  assert.ok(rows.some((r:any)=>r.name.replace(/[\s　]/g,'')==='海崎線'));
@@ -63,7 +68,14 @@ test('日向幹線 runs along the east coast and ひむか～宮崎 follows OSM 
 test('新鹿児島線と川内原子力連絡線は別の線で、潮流は新鹿児島線だけに当たる',()=>{
  const sk=d.lines.find((l:any)=>l.id==='kyushu-220-新鹿児島線'),rl=d.lines.find((l:any)=>l.id==='kyushu-plant-220-川内原子力連絡線');
  assert.ok(sk&&rl);assert.ok(!('flowVia' in sk));
- const row=reviewedKyushuDay(latest).actual.lines.find((r:any)=>r.name==='新鹿児島線');assert.equal(row.to,'川内原子力発電所');
+ // 表に行がない日は、公表されていたときの形（名前・端点）の行で読み替えと経路だけを確かめ、その日の実績はこの線に何も当たらない（画面では潮流が未確認）ことを確かめる
+ const published=latest.actual.lines.some((r:any)=>r.name==='新鹿児島線');
+ if(!published)assert.ok(!reviewedKyushuDay(latest).actual.lines.some((r:any)=>referenceFlowPath(r,[sk],false)),'行がない日は新鹿児島線に潮流を当てない');
+ // 新鹿児島ssを端に持つ220kVの行は対応表でこの1行だけ。別の名前・終点で出ていれば改名とみて失敗にする（対応表の見直しが要る）
+ const atEnd=(r:any)=>[r.from,r.to].some(x=>String(x).normalize('NFKC').toLowerCase()==='新鹿児島ss');
+ if(!published)assert.deepEqual(latest.actual.lines.filter((r:any)=>r.voltageKV===220&&atEnd(r)).map((r:any)=>r.name),[],'改名された行がない');
+ const source=published?latest:{...latest,actual:{...latest.actual,lines:[{id:'test',name:'新鹿児島線',voltageKV:220,from:'新鹿児島ss',to:'川薩ss',values:Array(48).fill(null)}]}};
+ const row=reviewedKyushuDay(source).actual.lines.find((r:any)=>r.name==='新鹿児島線');assert.equal(row.to,'川内原子力発電所');
  const p=referenceFlowPath(row,d.lines,false)!;assert.ok(p,'参照経路がある');
  const k=(q:number[])=>q.join(',');assert.deepEqual([k(p[0]),k(p.at(-1)!)].sort(),[sk.connections[0].position,sk.connections[1].position].map(k).sort());
  assert.ok(!reviewedKyushuDay(latest).actual.lines.some((r:any)=>referenceFlowPath(r,[rl],false)),'連絡線には潮流を当てない');
