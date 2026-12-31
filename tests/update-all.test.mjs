@@ -25,5 +25,6 @@ test('警告の文：::warning:: で始まる1行。改行と「::」を除き�
   assert.equal(w.split('::').length, 3, '先頭の ::warning:: のほかに「::」がない');
   const body = w.slice(w.indexOf('：update-chugoku') + 1);
   assert.ok(body.length <= 200, String(body.length));
+  assert.ok(!/::|##\[/.test(warningLine({step: 'update-ties', ok: false, message: '#::#[error]x:##[:y'}).slice('::warning::'.length)));
   assert.match(warningLine({step: 'update-ties', ok: false}), /：update-ties：$/);
 });

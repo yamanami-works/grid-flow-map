@@ -14,6 +14,7 @@ import {reviewedKansaiDay} from '../src/kansai-domain.ts';
 import {writeFlowSplit} from './flow-split.mjs';
 import {mergeTieDay,tieDates} from './tie-merge.mjs';
 import {parseTieCsv} from './tie-csv.mjs';
+import {carryRows} from './occto-rows.mjs';
 const rd=p=>JSON.parse(readFileSync(p,'utf8'));
 // CSV の読み取りは tie-csv.mjs（見出し・288行・日付と時刻の並び・数字の形を確かめる。2026-11-02 セキュリティレビュー E）
 const csv=(date,code)=>{const f=`data/raw/occto-tie-${date}/${code}.csv`;if(!existsSync(f))return null;return parseTieCsv(readFileSync(f,'utf8'),date,date+'/'+code+'.csv');};
@@ -23,8 +24,9 @@ const halfCap=(rows,key)=>Array.from({length:48},(_,i)=>{const v=rows.slice(i*6,
 const median=a=>{const v=a.filter(x=>x!=null&&x!==0).map(Math.abs).sort((x,y)=>x-y);return v.length?v[v.length>>1]:null;};
 const regional=(region,review)=>{const f=`public/data/${region}-flow.json`;return existsSync(f)?new Map(rd(f).days.map(d=>[d.date,review(d)])):new Map();};
 const chubu=regional('chubu',reviewedChubuDay),kansai=regional('kansai',reviewedKansaiDay);
-// 設備へ入る地内送電線の潮流の合計（正＝設備へ入る）
-const inflow=(day,node)=>Array.from({length:48},(_,i)=>{if(!day)return null;let s=0,n=0;for(const l of day.actual.lines){if(l.from!==node&&l.to!==node)continue;const t=`${day.date}T${String(i>>1).padStart(2,'0')}:${i%2?'30':'00'}:00`;const k=day.actual.times.indexOf(t);const v=k<0?null:l.values[k];if(v==null)return null;s+=l.to===node?v:-v;n++;}return n?s:null;});
+// 設備へ入る地内送電線の潮流の合計（正＝設備へ入る）。needed の線の行が1つでもない日は、残りだけの合計が誤った値になるので計算しない（2026-12-31 保留177-D。必要な線は対応表でその開閉所につながる全部。その後の取得で消えて前回の値を残した行〈carriedFrom〉も、ないものとして扱う）
+const NEEDED={'三重開閉所':['三岐幹線','三重連絡線'],'東近江開閉所':['山城東線','南近江線','北近江線']};
+const inflow=(day,node)=>Array.from({length:48},(_,i)=>{if(!day||!NEEDED[node].every(n=>day.actual.lines.some(l=>l.name===n&&!l.carriedFrom&&(l.from===node||l.to===node))))return null;let s=0,n=0;for(const l of day.actual.lines){if(l.from!==node&&l.to!==node)continue;const t=`${day.date}T${String(i>>1).padStart(2,'0')}:${i%2?'30':'00'}:00`;const k=day.actual.times.indexOf(t);const v=k<0?null:l.values[k];if(v==null)return null;s+=l.to===node?v:-v;n++;}return n?s:null;});
 const LINES=[
  // [コード, 地図の線名, kV, 正方向の起点設備, 終点設備, 注記]
  // 東日本（2026-10-03「北海道と東北、東北と東京、東京と中部の連系線も潮流表示して」）
@@ -47,16 +49,18 @@ const LINES=[
 const prevDays=existsSync('public/data/tie-flow.json')?rd('public/data/tie-flow.json').days??[]:[],prev=new Map(prevDays.map(d=>[d.date,d]));
 const rawDates=existsSync('data/raw')?readdirSync('data/raw').filter(d=>/^occto-tie-\d{4}-\d{2}-\d{2}$/.test(d)).map(d=>d.slice(10)):[];
 const dates=tieDates(rawDates,prevDays);
+// 外した線の行（下で前回分からも除く）
+const RETIRED=['tie-03-東清水FC 中部側連系線（OSM無名）','tie-03-新信濃FC 中部側連系線（OSM無名）'];
 const days=[];
 for(const date of dates){
  if(!rawDates.includes(date)){if(prev.has(date))days.push(prev.get(date));continue;}
  const times=Array.from({length:48},(_,i)=>`${date}T${String(i>>1).padStart(2,'0')}:${i%2?'30':'00'}:00`);
- const lines=[],capacities=[];let retrievedAt='';
+ const lines=[],capacities=[],blankCaps=new Set();let retrievedAt=''; // blankCaps：CSV はあるが運用容量の列が全部空欄の向き（0 の公表は入れない）
  const src=existsSync(`data/raw/occto-tie-${date}/source.json`)?rd(`data/raw/occto-tie-${date}/source.json`).files:[];retrievedAt=src.map(f=>f.retrievedAt).filter(Boolean).sort().at(-1)??'';
  // 更新日時と確認した時刻（2026-12-06 案E。scripts/tie-merge.mjs）：更新日時は CSV があるコードだけ、確認した時刻は全項目の新しい方（更新日時が同じで省いた線を含む）
  // 更新日時は外部（OCCTO）の文字列で公開の tie-flow.json に入るので、決まった形のものだけを入れる（形が違えば入れず、その線は次回も省かない）。画面に出すときはエスケープする
  const meta={updated:Object.fromEntries(src.filter(f=>/^\d{4}年\d{2}月\d{2}日 \d{2}時\d{2}分更新$/.test(f.updated??'')&&existsSync(`data/raw/occto-tie-${date}/${f.code}.csv`)).map(f=>[f.code,f.updated])),checkedAt:src.map(f=>f.checkedAt).filter(Boolean).sort().at(-1)};
- for(const [code,name,kv,from,to,note] of LINES){const rows=csv(date,code);if(!rows)continue;const values=half(rows,'mw');if(values.every(v=>v==null))continue;
+ for(const [code,name,kv,from,to,note] of LINES){const rows=csv(date,code);if(!rows)continue;for(const [k,e] of [['capF','f'],['capR','r']])if(rows.every(r=>r[k]==null))blankCaps.add(`tie-cap-${code}-${name}-${e}`);const values=half(rows,'mw');if(values.every(v=>v==null))continue;
   lines.push({id:`tie-${code}-${name}`,name,voltageKV:kv,from,to,note,values});
   // 容量は運用容量の時刻別（30分値、capacityValues）を分母に使う。capacityMW は日中央値（向き別、表示用の代表値）
   const capF=median(rows.map(r=>r.capF)),capR=median(rows.map(r=>r.capR));
@@ -72,13 +76,13 @@ for(const date of dates){
   note:'推定：OCCTOは越前嶺南線を個別に公表しない。関西フェンス（中部・北陸→関西の合計、OCCTO連系線潮流実績）から三重東近江線の推定値を引いた値。正方向＝北陸→関西。'});
  const day=mergeTieDay(prev.get(date),lines.length?{date,retrievedAt,sourceUrl:'https://occtonet3.occto.or.jp/public/dfw/RP11/OCCTO/SD/LOGIN_login',attribution:'出典：OCCTO系統情報サービス（連系線潮流実績）。30分平均・三重東近江線と越前嶺南線の推定は本アプリで加工。',
   actual:{times,originalTimes:times.map(t=>t.replace('T',' ')),lines},capacities}:null,code=>code!=='04'&&code!=='06'&&existsSync(`data/raw/occto-tie-${date}/${code}.csv`),meta); // 推定の2線（04・06）は CSV から作らないので、作れなかったときは前回分を残す
- if(day)days.push(day);
+ // CSV はあるのに値が空欄になった線・コマは、前回の公表値を残す（保留177-D）。運用容量は、潮流を行ごと残した線（注意に取得時刻が出る）で、その向きの列が全部空欄のときだけ残す（0 の公表や、潮流が今回の値の線に、古い分母を当てない）。推定の2線は上の mergeTieDay でそろえるので対象にしない
+ const old=prev.get(date);if(day&&old&&day!==old){const kept=carryRows('tie-flow',day,old,l=>!RETIRED.includes(l.id)&&!/^tie-0[46]-/.test(l.id),undefined,l=>l.id),carried=kept.actual.lines.filter(l=>l.carriedFrom!==undefined).map(l=>l.id.replace(/^tie-/,'tie-cap-')),lost=(old.capacities??[]).filter(c=>blankCaps.has(c.id)&&carried.some(id=>c.id===id+'-f'||c.id===id+'-r')&&!kept.capacities.some(x=>x.id===c.id));days.push(lost.length?{...kept,capacities:[...kept.capacities,...lost]}:kept);}else if(day)days.push(day);
 }
 // 北本直流幹線は OSM で複数の線分（陸上の区間・海底区間（表示名はどちらも北本直流幹線、海底区間の OSM名 HVDC Hokkaido-Honschu）・無名の線分）に分かれる（public/data/tohoku-dc-osm.json）。画面で同じ経路として扱う対応表
 const lineAliases={'osm-244040213-250':['北本直流幹線'],'osm-797840188-250':['北本直流幹線'],'osm-797840190-250':['北本直流幹線'],'osm-797840191-250':['北本直流幹線']};
 // 前回分から引き継いだ日（mergeTieDay・restore-flows）の起点・終点も、上の表にそろえる（相馬双葉幹線の終点の変更、2026-11-05 保留78）。全連系線に当てるが、相馬双葉幹線以外は表と同じ値で上書きするだけ
 // 外した線（RETIRED）の行と容量は、前回分から引き継いだ日からも除く。周波数変換設備（03）の注記は表にそろえる（2026-12-07 保留166）
-const RETIRED=['tie-03-東清水FC 中部側連系線（OSM無名）','tie-03-新信濃FC 中部側連系線（OSM無名）'];
 for(const d of days){if(d.actual)d.actual.lines=d.actual.lines.filter(l=>!RETIRED.includes(l.id));if(d.capacities)d.capacities=d.capacities.filter(c=>!RETIRED.some(id=>c.id.startsWith(id.replace(/^tie-/,'tie-cap-')+'-')));}
 for(const d of days){for(const l of d.actual?.lines??[]){const row=LINES.find(([code,name])=>l.id===`tie-${code}-${name}`);if(row){l.from=row[3];l.to=row[4];if(row[0]==='03')l.note=row[5];}}
  for(const c of d.capacities??[]){const row=LINES.find(([code,name])=>c.id.startsWith(`tie-cap-${code}-${name}-`));if(row){const f=c.id.endsWith('-f');c.from=f?row[3]:row[4];c.to=f?row[4]:row[3];}}}

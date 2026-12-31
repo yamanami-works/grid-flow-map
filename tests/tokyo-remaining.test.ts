@@ -3,6 +3,7 @@ import {reviewedTokyoDay} from '../src/tokyo-domain.ts';import {referenceFlowPat
 import {typicalDay} from '../scripts/flow-shape.mjs';// いつもの表の形の最新の日（保留93。最新日だけ形が違う日に落ちないように）
 const read=(p:string)=>JSON.parse(readFileSync(p,'utf8'));
 import {rawSkip} from './raw-data.mjs';
+import {directionCaps} from './direction-caps.mjs';
 const extra=read('docs/research/tokyo-500-remaining-adopted.json');
 test('remaining Tokyo sections are all A or B tier',()=>{assert.equal(extra.lines.length,extra.tiers.A.length+extra.tiers.B.length);});
 // 原本（data/raw）を使う部分は、公開リポジトリの Actions では原本がないときだけ飛ばす（tests/raw-data.mjs、2026-11-01 保留44）
@@ -17,10 +18,10 @@ test('remaining sections keep OCCTO direction-specific capacity and never borrow
  for(const l of extra.lines.filter((l:any)=>!extra.noFlow.includes(Number(l.id.split('-').at(-1))))){
   const a=day.actual.lines.find(a=>a.name===l.name&&a.voltageKV===l.voltageKV&&referenceFlowPath(a,extra.lines,false))!;assert.ok(a,l.name);const path=referenceFlowPath(a,extra.lines,false);assert.ok(path,l.name);
   assert.deepEqual(referenceFlowPath({...a,from:a.to,to:a.from},extra.lines,false),[...path!].reverse());
-  if(l.name==='安曇幹線'){assert.equal(capacityReferenceUsage(a,100,day.capacities),null);assert.equal(capacityReferenceUsage(a,-100,day.capacities),null);}
+  if(l.name==='安曇幹線'){assert.equal(capacityReferenceUsage(a,100,directionCaps(day.capacities)),null);assert.equal(capacityReferenceUsage(a,-100,directionCaps(day.capacities)),null);}
   // 佐久間東幹線の逆向きの容量は「佐久間東幹線（里）（他社）」の行。（他社）の行は分母に使わない（2026-10-10 オーナー指示）
-  else if(l.name==='佐久間東幹線'){assert.equal(capacityReferenceUsage(a,100,day.capacities),null);assert.equal(capacityReferenceUsage(a,-100,day.capacities),null);}
-  else{assert.equal(capacityReferenceUsage(a,-100,day.capacities),null);assert.ok(capacityReferenceUsage(a,100,day.capacities)!>0,l.name);}
+  else if(l.name==='佐久間東幹線'){assert.equal(capacityReferenceUsage(a,100,directionCaps(day.capacities)),null);assert.equal(capacityReferenceUsage(a,-100,directionCaps(day.capacities)),null);}
+  else{assert.equal(capacityReferenceUsage(a,-100,directionCaps(day.capacities)),null);assert.ok(capacityReferenceUsage(a,100,directionCaps(day.capacities))!>0,l.name);}
  }
 });
 test('branch endpoint and frequency converters are not fabricated as connected facilities',()=>{

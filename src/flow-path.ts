@@ -28,6 +28,14 @@ export function referenceFlowPath(record: ActualLine, lines: GeoLine[], compareE
  }
  return null;
 }
+// 同じ線名に OCCTO の行が2つある線（佐久間東幹線の2区間）で片方の行が消えたとき、残った行を別の区間に当てない（2026-12-31）。
+// 行の参照経路がこの線の線分を1つも通らなければ false。経路が作れない行と、同じ名前の線がほかにない行は true（今までどおり当てる）
+export function rowPassesLine(record: ActualLine, lines: GeoLine[], g: GeoLine): boolean {
+ if(candidateGeometry(record,lines).length<2)return true;
+ const route=referenceFlowPath(record,lines,false);if(!route)return true;
+ const key=(a:Point,b:Point)=>{const x=a.join(','),y=b.join(',');return x<y?x+'|'+y:y+'|'+x;},on=new Set(route.slice(1).map((q,i)=>key(route[i],q)));
+ return g.paths.some(p=>p.slice(1).some((q,i)=>on.has(key(p[i] as Point,q as Point))));
+}
 // 分岐をはさむOCCTOの行（2026-10-09）：参照経路の途中の点に、この行の線ではない同じ電圧の線の端がある（＝分岐）。
 // 表示は docs/RULES.md 4節（分岐を含む行）による（2026-10-10 から）。返り値は分岐する線の名前（なければ空）
 const branchCache=new WeakMap<GeoLine[],Map<string,string[]>>();

@@ -27,12 +27,14 @@ test('Hokuriku plants on the trunk grid (志賀原子力・七尾大田火力・
  const day=reviewedHokurikuDay(latest);for(const l of d.lines.filter((l:any)=>l.id.includes('-plant-')))assert.ok(!day.actual.lines.some((r:any)=>r.name===l.name&&r.voltageKV===l.voltageKV),l.name);
  assert.equal(d.lines.filter((l:any)=>!l.id.includes('-plant-')&&!l.id.startsWith('plant-')&&!l.id.startsWith('tie-')).length,11);
 });
-test('敦賀火力線: OCCTO actual sign is flipped to match the TSO definition, so 南条 balances as a load and 敦賀火力 sends out',()=>{
+// 判定に使う2行の値が30日のどこにもないとき（OCCTO の表から消えたとき。保留177-D）だけ、値を使う点検を飛ばす
+const noSignRows=['敦賀火力線','南条越前線'].every(n=>latest.actual.lines.some((l:any)=>l.name.normalize('NFKC').replace(/\s/g,'')===n&&l.values.some(Number.isFinite)))?false:'敦賀火力線・南条越前線の値がない';
+test('敦賀火力線: OCCTO actual sign is flipped to match the TSO definition, so 南条 balances as a load and 敦賀火力 sends out',{skip:noSignRows},()=>{
  const day=reviewedHokurikuDay(latest);const t=day.actual.lines.find((l:any)=>l.name==='敦賀火力線')!;const n=day.actual.lines.find((l:any)=>l.name==='南条越前線')!;
  const i=t.values.findLastIndex((v:any)=>v!=null);assert.ok(t.values[i]<0,'敦賀火力→南条（負）');assert.match(t.note,/符号を反転/);
  const nanjo=t.values[i]*-1+n.values[i];assert.ok(Math.abs(nanjo)<600,'南条の収支 '+nanjo);
 });
-test('敦賀火力線 sign check is decided per day: if OCCTO publishes the corrected sign, it is not flipped again',()=>{
+test('敦賀火力線 sign check is decided per day: if OCCTO publishes the corrected sign, it is not flipped again',{skip:noSignRows},()=>{
  const raw=latest;const corrected={...raw,actual:{...raw.actual,lines:raw.actual.lines.map((l:any)=>l.name==='敦賀火力線'?{...l,values:l.values.map((v:any)=>v==null?v:-v)}:l)}};
  const t=reviewedHokurikuDay(corrected).actual.lines.find((l:any)=>l.name==='敦賀火力線')!;
  const i=t.values.findLastIndex((v:any)=>v!=null);assert.ok(t.values[i]<0,'訂正済みの値はそのまま（敦賀火力→南条）');assert.doesNotMatch(t.note??'',/符号を反転/);

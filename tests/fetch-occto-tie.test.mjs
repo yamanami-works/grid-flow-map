@@ -103,3 +103,13 @@ test('update-ties：古い2日は確かめた時刻（checkedAt、なければ r
   assert.deepEqual(tieFetchArgs('2026-12-01', true).slice(-1), ['--skip-unchanged']);
   assert.ok(!tieFetchArgs('2026-12-05', false).includes('--skip-unchanged'));
 });
+// 1項目だけの誤りでほかの項目を止めない（2026-12-31 保留177-D）
+test('連系線の取得：OCCTO が1項目だけ誤り・形違いなら、その項目を飛ばしてほかを続ける。通信の失敗と全項目の失敗は失敗', async () => {
+  const text = goodCsv(), good = [res(search), res(ok), res(sjis(text))], ng = res(JSON.stringify({root: {errMessage: [{msgId: 'X'}]}}));
+  for (const bad of [ng, res('<html>'), res('null'), res(JSON.stringify({root: {bizRoot: null}}))]) {
+    const {files, dir} = await run([...login, bad, ...login, bad, ...good], ['08', '09']);
+    try { assert.deepEqual(files.map(f => f.code), ['09']); assert.ok(existsSync(join(dir, '09.csv')) && !existsSync(join(dir, '08.csv'))); } finally { rmSync(dir, {recursive: true, force: true}); }
+  }
+  await assert.rejects(run([...login, ng, ...login, ng, ...login, ng, ...login, ng], ['08', '09']), /08 search/);
+  await assert.rejects(run([...login, res('', 500), ...login, res('', 500)], ['08', '09']), /HTTP 500/);
+});

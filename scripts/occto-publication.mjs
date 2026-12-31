@@ -2,6 +2,8 @@ import {readFile,writeFile,rename,mkdir} from 'node:fs/promises';
 import {dirname} from 'node:path';
 import {validateFlowDays} from './validate-flow.mjs';
 import {writeFlowSplit} from './flow-split.mjs';
+import {logSafe,plainSafe} from './flow-shape.mjs';
+import {rowKey,tidyDay,mergeDay} from './occto-rows.mjs';
 export async function refreshBatch(dates,fetchDay,publish){
  for(const date of dates)await fetchDay(date);
  await publish();
@@ -10,7 +12,7 @@ export async function refreshBatch(dates,fetchDay,publish){
 // 戻り値：飛ばした日と理由。2026-10-31 公開残件3-A（東北も他の地域と同じく、古い日の一時的な失敗で全体の公開を止めない）
 export async function refreshDays(dates,fetchDay,publish,mustSucceed){
  const skipped=[];
- for(const date of dates){try{await fetchDay(date);}catch(e){if(mustSucceed(date))throw e;skipped.push({date,message:String(e.message).split('\n')[0].slice(0,200)});console.error('refetch failed',date,e.message);}}
+ for(const date of dates){try{await fetchDay(date);}catch(e){if(mustSucceed(date))throw e;skipped.push({date,message:String(e.message).split('\n')[0].slice(0,200)});console.error('refetch failed',date,logSafe(e.message));}}
  await publish();
  return skipped;
 }
@@ -39,13 +41,18 @@ export function keepCapacities(snap,prev){
  if(!snap.capacities.length&&prev?.capacities?.length){snap.capacities=prev.capacities;snap.capacityRetrievedAt=prev.capacityRetrievedAt??prev.retrievedAt;}
  return snap;
 }
+// 取り直した1日分を前回のその日と合わせる（2026-12-31 オーナー指示 保留177-D）：行の書き方と重複を片付け、欠けた行・コマだけ前回の公表値を残し、運用容量の未公表の扱い（keepCapacities）を通す
+export function settleDay(name,snap,prev,warn){return keepCapacities(mergeDay(name,tidyDay(name,snap,warn),prev,warn),prev);}
+// 前回の公表値が失われていないかの最後の確認。settleDay を通していれば落ちない。同じ行は線名・電圧・両端で見分ける（ID が変わっても・起点と終点が入れ替わっても同じ行）
+const regressionKey=l=>l.name===undefined?l.id:rowKey(l);
 export function checkRegression(previous,days){
  validateFlowDays(days);
  for(const old of previous?.days??[]){
   const next=days.find(d=>d.date===old.date);if(!next)continue;
+  const now=new Map(next.actual.lines.map(l=>[regressionKey(l),l]));
   for(const line of old.actual.lines){
-   const match=next.actual.lines.find(l=>l.id===line.id);
-   if(!match||line.values.some((v,i)=>Number.isFinite(v)&&!Number.isFinite(match.values[i])))throw Error('Observation regression: '+old.date+' '+line.id);
+   const match=now.get(regressionKey(line));if(!match&&!line.values.some(Number.isFinite))continue;
+   if(!match||line.values.some((v,i)=>Number.isFinite(v)&&!Number.isFinite(match.values[i])))throw Error(plainSafe('Observation regression: '+old.date+' '+line.id));
   }
  }
 }

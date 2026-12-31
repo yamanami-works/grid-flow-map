@@ -2,6 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import {rea
 import {reviewedHokkaidoDay} from '../src/hokkaido-domain.ts';import {referenceFlowPath} from '../src/flow-path.ts';import {capacityReferenceUsage} from '../src/occto-domain.ts';
 import {rawSkip} from './raw-data.mjs';
 import {typicalDay} from '../scripts/flow-shape.mjs';// いつもの表の形の最新の日（保留93。最新日だけ形が違う日に落ちないように）
+import {directionCaps} from './direction-caps.mjs';
 const read=(p:string)=>JSON.parse(readFileSync(p,'utf8'));
 const d=read('public/data/hokkaido-hokuto.json'),h=read('docs/research/hokkaido-holds-adopted.json');
 test('adopted Hokkaido holds are C tier and reference existing facilities',()=>{
@@ -21,8 +22,8 @@ test('adopted Hokkaido holds follow only acquired OSM edges',{skip:rawSkip('data
 test('every OCCTO Hokkaido row now has a reference path; new rows use directional capacity only',()=>{
  const day=reviewedHokkaidoDay(typicalDay(read('public/data/hokkaido-flow.json')));assert.equal(day.actual.lines.length,40);
  for(const r of day.actual.lines)assert.ok(referenceFlowPath(r,d.lines,false),r.name);
- const hk=day.actual.lines.find(r=>r.name==='函館幹線')!;assert.equal(day.capacities.filter(c=>c.name==='函館幹線').length,0);assert.equal(capacityReferenceUsage(hk,100,day.capacities),null);
- const oi=day.actual.lines.find(r=>r.name==='追分線')!;const c=day.capacities.find(c=>c.name==='追分線')!;const sign=c.from===oi.from?1:-1;assert.ok(capacityReferenceUsage(oi,sign*100,day.capacities));assert.equal(capacityReferenceUsage(oi,-sign*100,day.capacities),null);
+ const hk=day.actual.lines.find(r=>r.name==='函館幹線')!;assert.equal(day.capacities.filter(c=>c.name==='函館幹線').length,0);assert.equal(capacityReferenceUsage(hk,100,directionCaps(day.capacities)),null);
+ const oi=day.actual.lines.find(r=>r.name==='追分線')!;const c=day.capacities.find(c=>c.name==='追分線')!;const sign=c.from===oi.from?1:-1;assert.ok(capacityReferenceUsage(oi,sign*100,directionCaps(day.capacities)));assert.equal(capacityReferenceUsage(oi,-sign*100,directionCaps(day.capacities)),null);
 });
 test('追分開閉所 is one facility reached by three lines; 函館幹線 is drawn once for the whole OCCTO section',()=>{
  const oi=d.facilities.filter((f:any)=>f.name==='追分開閉所');assert.equal(oi.length,1);

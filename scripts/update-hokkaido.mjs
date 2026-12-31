@@ -1,7 +1,8 @@
 import {readFile,writeFile,mkdir,rename} from 'node:fs/promises';
 import {areaFetcher} from './fetch-occto.mjs';
+import {logSafe} from './flow-shape.mjs';
 import {hokkaidoSnapshot} from './hokkaido-flow.mjs';
-import {publishFile,windowDates,refetchDates,keepCapacities} from './occto-publication.mjs';
+import {publishFile,windowDates,refetchDates,settleDay} from './occto-publication.mjs';
 const read=async p=>JSON.parse((await readFile(p,'utf8')).replace(/^\uFEFF/,''));
 const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(new Date());
 await mkdir('tmp',{recursive:true});await mkdir('data/validation',{recursive:true});
@@ -21,9 +22,9 @@ try{
   const dir='data/raw/occto-hokkaido-'+target;
   await fetchDay(target,dir);
   const source=await read(dir+'/actual.json.source.json');
-  // 運用容量がOCCTO側で未公表（YA000010SW）の日は実績だけ使う。その日に前に取れた運用容量は残す（2026-10-25 オーナー承認 保留27）
-  days.set(target,keepCapacities(hokkaidoSnapshot(await read(dir+'/actual.json'),await read(dir+'/capacity.json'),target,source.retrievedAt),days.get(target)));
- }catch(e){if(!stale.includes(target))throw e;console.error('refetch failed',target,e.message);}}
+  // 運用容量がOCCTO側で未公表（YA000010SW）の日は実績だけ使う。その日に前に取れた運用容量は残す（2026-10-25 オーナー承認 保留27）。その日の表から欠けた行・コマは、その分だけ前回の公表値を残す（settleDay、保留177-D）
+  days.set(target,settleDay('hokkaido-flow',hokkaidoSnapshot(await read(dir+'/actual.json'),await read(dir+'/capacity.json'),target,source.retrievedAt),days.get(target)));
+ }catch(e){if(!stale.includes(target))throw e;console.error('refetch failed',target,logSafe(e.message));}}
  await publishFile('public/data/hokkaido-flow.json',[...days.values()].sort((a,b)=>b.date.localeCompare(a.date)));
  status.state='success';status.lastSuccessAt=new Date().toISOString();status.publishedAt=(await read('public/data/hokkaido-flow.json')).updatedAt;await save();
 }catch(e){status.state='failed';await save();throw e;}

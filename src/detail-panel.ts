@@ -22,6 +22,8 @@ export type FlowCard = {
   combined?: string[]; workCapacity?: string; timedCapacity?: boolean; capacityExcluded?: string;
   /** その日の後の取得で OCCTO が運用容量を未公表だったため残した値の取得時刻（2026-10-30） */
   capacityRetrievedAt?: string;
+  /** その後の取得で OCCTO の表から行が消えた・空欄になったため残した、前回の公表値の取得時刻（2026-12-31） */
+  carried?: {at: string; row: boolean};
   /** OCCTO公表値の符号を、当サイトが日ごとの判定で反転して表示している（北陸 敦賀火力線。src/hokuriku-domain.ts の SIGN_CHECKS。2026-11-04） */
   signFlipped?: boolean;
   /** 連系線の合計値の行（北本・新北本、周波数変換設備、西播東岡山線・山崎智頭線）：潮流・運用容量とも合計である旨の1行（src/dc-catalog.ts の tieFlowGroups。2026-12-08） */
@@ -106,6 +108,7 @@ export function flowCardNotes(f: FlowCard | 'none' | 'loading' | 'excluded' | un
     f.timedCapacity ? '運用容量は時刻別（30分値＝OCCTOの5分値6つの平均）。' : null,
     f.capacityExcluded ? `${f.capacityExcluded}。` : null,
     f.capacityRetrievedAt ? `運用容量は ${jstText(f.capacityRetrievedAt)} 取得の値（その後の取得では OCCTO が未公表）。` : null,
+    f.carried ? `潮流は ${jstText(f.carried.at)} 取得の値（その後の取得では OCCTO の${f.carried.row ? '表に使える行がない' : 'この時刻の値が空欄'}）。` : null,
     f.mw === 0 ? '0 MW（OCCTOの公表値が「0」。空欄＝欠測とは別）' : null,
     f.capacityState === 'zero' ? '運用容量 0 MW で公表（停止中の可能性）。使用率は未確認です。' : null,
     f.usage !== null && f.capacityState === 'negative' && f.capacityMW !== null ? `運用容量が負の値（${num(f.capacityMW)} MW）で公表。符号の意味は OCCTO の項目説明に記載がないため、絶対値（${num(Math.abs(f.capacityMW))} MW）で算出した参考値です（当サイトの判断。向きの対応も未確認）。` : null,

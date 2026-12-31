@@ -102,6 +102,10 @@ export interface Geography {
 export interface ActualLine {
   id: string; name: string; voltageKV: number; from: string; to: string; note: string;
   values: (number | null)[];
+  /** その後の取得で OCCTO の表から消えたため、前回の公表値を残した行：その値の取得時刻（scripts/occto-rows.mjs、2026-12-31） */
+  carriedFrom?: string;
+  /** その後の取得で空欄になったため、前回の公表値を残したコマ：コマの番号（0〜47）→その値の取得時刻 */
+  carriedCells?: Record<string, string>;
 }
 export interface ForecastLine {
   id: string; name: string; voltageKV: number; circuitCount: number;

@@ -3,6 +3,7 @@ import {reviewedTokyoDay} from '../src/tokyo-domain.ts';import {referenceFlowPat
 import {typicalDay} from '../scripts/flow-shape.mjs';// いつもの表の形の最新の日（保留93。最新日だけ形が違う日に落ちないように）
 const read=(p:string)=>JSON.parse(readFileSync(p,'utf8'));
 import {rawSkip} from './raw-data.mjs';
+import {directionCaps} from './direction-caps.mjs';
 // 原本（data/raw）を使う部分は別のテストに分け、公開リポジトリの Actions では原本がないときだけ飛ばす（tests/raw-data.mjs、2026-11-01 保留44）
 test('eastern/northern Kanto sections follow acquired 500kV nodes; unnamed ways are single-span lead-ins only',{skip:rawSkip('data/raw/tokyo-500/north.json','data/raw/tokyo-500/south.json')},()=>{
  const raw=['north','south'].flatMap(n=>read('data/raw/tokyo-500/'+n+'.json').elements),nodes=new Map(raw.filter(e=>e.type==='node').map(n=>[n.id,[n.lat,n.lon]])),ways=new Map(raw.filter(e=>e.type==='way').map(w=>[w.id,w]));
@@ -17,8 +18,8 @@ test('eastern/northern Kanto sections draw OCCTO flows with directional capacity
  for(const l of extra.lines.filter((l:any)=>!extra.noFlow.includes(Number(l.id.split('-').at(-1))))){
   const a=day.actual.lines.find(a=>a.name===l.name)!;assert.ok(a,l.name);const path=referenceFlowPath(a,extra.lines,false);assert.ok(path,l.name);
   assert.deepEqual(referenceFlowPath({...a,from:a.to,to:a.from},extra.lines,false),[...path!].reverse());
-  if(l.name==='新吾妻線'){assert.equal(capacityReferenceUsage(a,100,day.capacities),null);assert.ok(capacityReferenceUsage(a,-100,day.capacities)!>0);}
-  else{assert.equal(capacityReferenceUsage(a,-100,day.capacities),null);assert.ok(capacityReferenceUsage(a,100,day.capacities)!>0,l.name);}
+  if(l.name==='新吾妻線'){assert.equal(capacityReferenceUsage(a,100,directionCaps(day.capacities)),null);assert.ok(capacityReferenceUsage(a,-100,directionCaps(day.capacities))!>0);}
+  else{assert.equal(capacityReferenceUsage(a,-100,directionCaps(day.capacities)),null);assert.ok(capacityReferenceUsage(a,100,directionCaps(day.capacities))!>0,l.name);}
  }
 });
 test('西群馬幹線 OCCTO row spans No.70 and No.80 and is shown only on their combined reference route',()=>{

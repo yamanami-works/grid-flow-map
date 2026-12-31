@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {referenceFlowPath} from '../src/flow-path.ts';
 import {reviewedHokkaidoDay} from '../src/hokkaido-domain.ts';
 import {capacityReferenceUsage} from '../src/occto-domain.ts';
+import {typicalDay} from '../scripts/flow-shape.mjs';
 const data=JSON.parse(readFileSync('public/data/hokkaido-hokuto.json','utf8'));
 const raw=JSON.parse(readFileSync('public/data/hokkaido-flow.json','utf8'));
 test('Nanae uses continuous real segments and both existing terminal asset IDs',()=>{
@@ -16,7 +17,7 @@ test('Nanae uses continuous real segments and both existing terminal asset IDs',
  assert.equal(data.facilities.find((f:any)=>f.name==='函館変換所').assetId,'asset-e24810a7-7446-41da-9015-000433dd231f');
 });
 test('Nanae exact endpoint aliases preserve observations and do not borrow opposite capacity',()=>{
- const day=raw.days.find((d:any)=>d.actual.lines.some((r:any)=>r.name==='北本七飯線'));
+ const day=typicalDay(raw);
  const original=day.actual.lines.find((r:any)=>r.name==='北本七飯線');const reviewed=reviewedHokkaidoDay(day);
  const l=reviewed.actual.lines.find((r:any)=>r.name==='北本七飯線')!;assert.equal(l.id,original.id);assert.deepEqual(l.values,original.values);
  const caps=[{name:l.name,voltageKV:187,from:'函館変換所',to:'北七飯変電所',capacityMW:714}];

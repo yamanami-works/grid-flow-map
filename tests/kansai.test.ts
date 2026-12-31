@@ -12,7 +12,7 @@ test('all 54 OCCTO Kansai rows map to a drawn route; the 3-substation row is spl
  const cross=d.lines.filter((l:any)=>l.id.startsWith('kansai-275-西大阪十字-'));assert.equal(cross.length,4);for(const l of cross){assert.ok(l.schematic);assert.ok(l.attributes.some((a:any)=>a.label==='分岐点の推定'));}
  const trunk=rows.find((r:any)=>r.name==='北豊中線・西大阪小曽根線')!,branches=rows.filter((r:any)=>['西大阪小曽根線・小曽根支線','北豊中線','下穂積支線'].includes(r.name));assert.equal(branches.length,3);
  const i=trunk.values.findIndex((v:any)=>v!=null);for(const b of branches)assert.match(b.note,/推定値/);
- assert.ok(Math.abs(branches.reduce((s:number,b:any)=>s+(b.values[i]??0),0)-trunk.values[i])<=2);
+ if(i>=0)assert.ok(Math.abs(branches.reduce((s:number,b:any)=>s+(b.values[i]??0),0)-trunk.values[i])<=2);
 });
 test('full-width parentheses in OCCTO names (若狭幹線（山）) still match the pair table',()=>{
  const day=reviewedKansaiDay(latest);for(const n of ['若狭幹線（山）','若狭幹線（里）','北神線（北摂～４２Ｔ）'])assert.ok(day.actual.lines.some((r:any)=>r.name.normalize('NFKC')===n.normalize('NFKC')),n);

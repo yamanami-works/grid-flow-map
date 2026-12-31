@@ -5,10 +5,11 @@ import {withoutTokyoOverlap} from '../src/tokyo-domain.ts';
 import {uniqueAssets} from '../src/regions.ts';
 // 2026-11-08 オーナー指示：連系線の表示で北本直流幹線の粒子が消える／新信濃FC 中部側連系線（東清水FCも同じ原因）は値があるのに粒子が出ない。
 // 全国・連系線の表示と同じ組み立て（src/real.ts の nationalView・tieView）で、連系線のすべての行に潮流の経路が作れることを確かめる
+import {typicalDay} from '../scripts/flow-shape.mjs';// 行が欠けた日でも全部の行で確かめる（保留177-D）
 const read=(p:string)=>JSON.parse(readFileSync('public/data/'+p,'utf8'));
 const L=(f:string)=>read(f).lines;
 const tie=read('tie-flow.json');
-const fullDay=(t:any)=>t.days.find((d:any)=>d.actual.lines.length>=11)??t.days[0]; // 11行（2026-12-07 保留166 で東清水FC・新信濃FC の行を外した。それまで13行）
+const fullDay=(t:any)=>typicalDay(t); // 11行（2026-12-07 保留166 で東清水FC・新信濃FC の行を外した。それまで13行）
 const records=fullDay(tie).actual.lines;
 const dc=L('tohoku-dc-osm.json');for(const l of dc)if(tie.lineAliases[l.id])l.flowNames=tie.lineAliases[l.id];
 const tohoku=L('tohoku-trunk.json'),base=[...tohoku,...dc.filter((l:any)=>!tohoku.some((o:any)=>o.id===l.id))];

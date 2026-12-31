@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync,existsSync} from 'node:fs';
 import {facilityTierOf} from '../src/evidence.ts';
+import {typicalDay} from '../scripts/flow-shape.mjs';
 const read=(p:string)=>JSON.parse(readFileSync(p,'utf8'));
 // 詳細パネル段階②（2026-10-09）：各社の系統空容量一覧の設備容量・N-1電制・出力制御・回線数（tools/prep/build-line-capacity.mjs）
 // 各社の表は data/private/（Git の管理外、docs/RULES.md 5節）。手元にないときは飛ばす
@@ -28,7 +29,7 @@ test('facility tiers follow the approved definition (A 国の地図で確認 / B
 test('OCCTO Kansai capacities written as 「A⇒B」 in one field are split and matched (were all dropped before 2026-10-09)',async()=>{
  const {reviewedKansaiDay}=await import('../src/kansai-domain.ts');
  // 運用容量が OCCTO で未公表（YA000010SW）の日は容量なしで載る（保留27、2026-10-25。約1か月前の日は容量が取れない）ので、容量のあるいちばん古い日で確かめる
- const f=read('public/data/kansai-flow.json');const withCap=f.days.filter((x:any)=>x.capacities.length);assert.ok(withCap.length,'容量のある日がない');const d=reviewedKansaiDay(withCap.at(-1));
+ const f=read('public/data/kansai-flow.json');const d=reviewedKansaiDay(typicalDay(f));
  assert.ok(d.capacities.length>=30,String(d.capacities.length));
  const h=d.capacities.find((c:any)=>c.name==='播磨線');assert.equal(h?.from,'北摂変電所');assert.equal(h?.to,'西播変電所');
 });

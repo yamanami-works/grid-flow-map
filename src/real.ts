@@ -37,7 +37,7 @@ import {latestIndex,settledIndex} from './occto-time';
 import {FlowParticles,type Particle} from './flow-canvas';
 import {particleLook,MAP_PALETTE} from './flow-particle';
 import { capacityUsageInfo, combinedRowGroups, isWorkCapacity } from './occto-domain';
-import { referenceFlowPath,flowBranches,offRowAt,offRowEnds } from './flow-path';
+import { referenceFlowPath,flowBranches,offRowAt,offRowEnds,rowPassesLine } from './flow-path';
 import L from 'leaflet';
 import { actualFlowSource, primarySources, regionMapSources, regionSourceNote } from './primary-sources';
 import { dcReferences, tieCapacityGroupNote, tieCapacityNotes, tieFlowGroupNote } from './dc-catalog';
@@ -477,10 +477,12 @@ function select(id: string) {
   showConnected = false; selectedId = id; $('.sidebar').classList.remove('mobile-open'); $('#real-browse').textContent = '⌕ 設備を探す'; renderSelection(); focusSelection();
 }
 // 一覧の線ごとの OCCTO の行（地図の線に対応する行）。official.actual が変わるまで使い回す
-let matchActual:unknown=null;const matchCache=new Map<string,ActualLine[]>();
+let matchActual:unknown=null,matchLines:unknown=null;const matchCache=new Map<string,ActualLine[]>();
 function lineMatches(g:GeoLine):ActualLine[]{
-  if(matchActual!==official?.actual){matchActual=official?.actual;matchCache.clear();}
-  let m=matchCache.get(g.id);if(!m){m=official?.actual.lines.filter(l=>candidateGeometry(l,[g]).length)??[];matchCache.set(g.id,m);}return m;
+  if(matchActual!==official?.actual||matchLines!==geography?.lines){matchActual=official?.actual;matchLines=geography?.lines;matchCache.clear();}
+  let m=matchCache.get(g.id);if(!m){m=official?.actual.lines.filter(l=>candidateGeometry(l,[g]).length)??[];
+   // 行が1つだけのとき、その行の経路がこの線を通らなければ当てない（同じ線名の別の区間の行。2026-12-31）
+   if(m.length===1&&!rowPassesLine(m[0],geography?.lines??[],g))m=[];matchCache.set(g.id,m);}return m;
 }
 let listKey:unknown=null;
 // 時刻だけ変わった時：地理の一覧は数値だけ書き換える（一覧の中身・対応する行が変わる時は作り直す）
@@ -558,14 +560,16 @@ const FACILITY_TIER_TEXT:Record<string,[string,string]>={
 };
 const attr=(x:{attributes?:{label:string;value:string}[]},re:RegExp)=>x.attributes?.find(a=>re.test(a.label))?.value;
 function sourceFromText(text:string|undefined,label:string):SourceItem|null{if(!text)return null;return {label,name:text.length>60?text.slice(0,59)+'…':text};}
-function lineActual(g:GeoLine){const matches=official?.actual.lines.filter(l=>candidateGeometry(l,[g]).length)??[];return matches.length===1?matches[0]:recordOnLine(matches,g);}
+function lineActual(g:GeoLine){const matches=lineMatches(g);return matches.length===1?matches[0]:recordOnLine(matches,g);}
 function capacitiesFor(r:{name:string;voltageKV:number}){return occto?.capacities.filter(c=>normalizeName(c.name)===normalizeName(r.name)&&c.voltageKV===r.voltageKV)??[];}
+// 前回の公表値を残した行・コマ（scripts/occto-rows.mjs）：いま表示しているコマの値の取得時刻。値のないコマには出さない
+function carriedAt(r:ActualLine):Pick<FlowCard,'carried'>{const i=timeIndex(),cell=r.carriedCells?.[i];return r.values[i]==null?{}:r.carriedFrom?{carried:{at:cell??r.carriedFrom,row:true}}:cell?{carried:{at:cell,row:false}}:{};}
 function flowCard(r:ActualLine):FlowCard{
  const mw=r.values[timeIndex()]??null,info=mw===null?null:occtoUsageInfo(r,mw),u=info?.usage??null;
  const branches=flowBranches(r,geography?.lines??[]);
  // OCCTOの1行を複数の線に出しているとき（連系線の2線合計など）は合計の値であることを示す（2026-10-10）
  const combined=combinedRowGroups((occto?.actual.lines??[]).filter(l=>l.id.startsWith('tie-')===r.id.startsWith('tie-'))).find(g=>g.includes(r.name));
- return {mw,...(combined?{combined}:{}),...(isWorkCapacity(info?.constraint)?{workCapacity:info!.constraint}:{}),...(info?.timed?{timedCapacity:true}:{}),...(info?.excluded?{capacityExcluded:info.excluded}:{}),...(info?.capacityRetrievedAt?{capacityRetrievedAt:info.capacityRetrievedAt}:{}),from:r.from,to:r.to,time:timeText(),...(branches.length?{reference:branches}:{}),...(info?.reverse?{reverse:true}:{}),...(/符号を反転/.test(r.note??'')?{signFlipped:true}:{}),...(tieFlowGroupNote(r.id)?{sumNote:tieFlowGroupNote(r.id)!}:{}),usage:u,usageColor:usageColor(u),capacityMW:info?.capacityMW??null,capacityState:info?.capacityState??'none',spark:dayIndices().map(i=>r.values[i]??null),sparkIndex:hourIndex};
+ return {mw,...(combined?{combined}:{}),...(isWorkCapacity(info?.constraint)?{workCapacity:info!.constraint}:{}),...(info?.timed?{timedCapacity:true}:{}),...(info?.excluded?{capacityExcluded:info.excluded}:{}),...(info?.capacityRetrievedAt?{capacityRetrievedAt:info.capacityRetrievedAt}:{}),...carriedAt(r),from:r.from,to:r.to,time:timeText(),...(branches.length?{reference:branches}:{}),...(info?.reverse?{reverse:true}:{}),...(/符号を反転/.test(r.note??'')?{signFlipped:true}:{}),...(tieFlowGroupNote(r.id)?{sumNote:tieFlowGroupNote(r.id)!}:{}),usage:u,usageColor:usageColor(u),capacityMW:info?.capacityMW??null,capacityState:info?.capacityState??'none',spark:dayIndices().map(i=>r.values[i]??null),sparkIndex:hourIndex};
 }
 const shortName=(s:string)=>s.replace(/(変電所|開閉所|変換所|発電所)$/,'');
 function constructionBadge(g:GeoLine):Badge|null{
@@ -587,6 +591,7 @@ function lineNotes(g:GeoLine,actual:ActualLine|undefined,extra:string[],flowNote
   actual?'使用率は同日最大需要時の容量に対する参考値です。':null,
   ...flowNotes,
   actual&&/符号を反転/.test(actual.note??'')?actual.note.slice(actual.note.indexOf('OCCTOの実績値')):null,
+  actual&&/向きを判定できない/.test(actual.note??'')?actual.note.slice(actual.note.indexOf('この日は向きを判定できない')):null,
   flowEstimated(actual)?actual!.note:null,
   // 周波数変換設備（連系線の行03）は4変換所の合計。潮流・運用容量とも飛騨信濃直流幹線だけの値ではないことを注意に出す（2026-12-07）
   actual&&/^tie-03-/.test(actual.id)&&actual.note?actual.note:null,

@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
 import {referenceFlowPath} from '../src/flow-path.ts';import {reviewedHokkaidoDay} from '../src/hokkaido-domain.ts';import {capacityReferenceUsage} from '../src/occto-domain.ts';
+import {typicalDay} from '../scripts/flow-shape.mjs';
 const read=(p:string)=>JSON.parse(readFileSync(p,'utf8'));
 const data=read('public/data/hokkaido-hokuto.json'),review=read('docs/research/hokkaido-central-route.json'),raw=read('public/data/hokkaido-flow.json');
 for(const r of review.routes)test(`${r.name}: real connected edges, exact terminals, no artificial links`,()=>{
@@ -15,7 +16,7 @@ for(const r of review.routes)test(`${r.name}: real connected edges, exact termin
  assert.equal(pending.length,0);assert.ok(r.lines.every((l:any)=>l.tags.voltage.split(';').includes('275000')));
 });
 test('central flows require reviewed ordered endpoints; no capacity or value substitution',()=>{
- const day=raw.days.find((d:any)=>d.actual.lines.some((r:any)=>r.name==='道央東幹線'));const mapped=reviewedHokkaidoDay(day);
+ const day=typicalDay(raw);const mapped=reviewedHokkaidoDay(day);
  for(const r of review.routes){const original=day.actual.lines.find((l:any)=>l.name===r.name);const line=mapped.actual.lines.find(l=>l.name===r.name)!;assert.ok(line);assert.deepEqual(line.values,original.values);assert.equal(line.id,original.id);
   assert.ok(referenceFlowPath(line,data.lines,false));assert.equal(reviewedHokkaidoDay({...day,actual:{...day.actual,lines:[{...original,to:'未照合設備'}]}}).actual.lines.length,0);
  }

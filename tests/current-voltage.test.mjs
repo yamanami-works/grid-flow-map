@@ -2,6 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 import {applyCurrentVoltage} from '../scripts/current-voltage.mjs';
 import {rawSkip,excludedSkip} from './raw-data.mjs';
 import {lineWidth} from '../src/line-style.ts';import {referenceFlowPath} from '../src/flow-path.ts';
+import {typicalDay} from '../scripts/flow-shape.mjs';
 const read=p=>JSON.parse(fs.readFileSync(p,'utf8'));
 // 原本（data/raw）を使う部分は別のテストに分け、公開リポジトリの Actions では原本がないときだけ飛ばす（tests/raw-data.mjs、2026-11-01 保留44）
 test('reviewed Asahi geometry follows the raw OSM way',{skip:rawSkip('data/raw/osm-trunk-expanded.json')},()=>{
@@ -22,7 +23,7 @@ test('reviewed Asahi operating voltage preserves geometry IDs and raw source',()
 });
 test('current capacity and actuals remain 275; incomplete Asahi endpoint path is not bridged',()=>{
  const g=read('public/data/tohoku-trunk-osm.json');
- const a=read('public/data/occto-tohoku.json').days.flatMap(d=>d.actual.lines).find(l=>l.name==='朝日幹線');assert.equal(a.voltageKV,275);assert.equal(referenceFlowPath(a,g.lines),null);
+ const a=typicalDay(read('public/data/occto-tohoku.json')).actual.lines.find(l=>l.name==='朝日幹線');assert.equal(a.voltageKV,275);assert.equal(referenceFlowPath(a,g.lines),null);
 });
 // 東北電力NW の空容量一覧は携帯用ビルドだけ（data/private/。2026-11-09 保留95 ⑤-b）。公開リポジトリの Actions では、ないときだけ飛ばす
 test('current capacity rows of Asahi, Minami-Yamagata and Yamagata remain 275',{skip:excludedSkip('data/private/network-capacity.json')},()=>{

@@ -132,6 +132,13 @@ export function needsSignFlip(lines:{name:string;voltageKV:number;from:string;to
  const sign=t.from===p.from&&t.to===p.to?1:t.from===p.to&&t.to===p.from?-1:0;if(!sign)return false;
  const m=dayMeans(t.values,p.values.map(v=>v==null?v:sign*v));return !!m&&m[0]>0&&m[1]<0;
 }
+/** 判定できない日：since 以降で対象の線の日平均が正なのに、並行の線の行がない（または両端が合わない・同じ時刻の値が1つもない）。逆向きに出すおそれがあるので値を出さない（2026-12-31） */
+export function signUnknown(lines:Parameters<typeof needsSignFlip>[0],check:Parameters<typeof needsSignFlip>[1],date:string){
+ if(!(date>=check.since))return false;
+ const t=lines.find(l=>l.name===check.line&&l.voltageKV===check.voltageKV),own=t&&dayMeans(t.values,t.values);if(!t||!own||own[0]<=0)return false;
+ const p=lines.find(l=>l.name===check.pair&&l.voltageKV===check.voltageKV);
+ return !p||!(t.from===p.from&&t.to===p.to||t.from===p.to&&t.to===p.from)||!dayMeans(t.values,p.values);
+}
 export function reviewedTokyoDay<T extends RegionalSnapshot>(input:T):T{
  // 容量の行を実績の書き方にそろえる（src/capacity-aliases.ts、tools/build-capacity-aliases.mjs。2026-10-10）
  const day=alignCapacities('tokyo',input);
@@ -147,7 +154,9 @@ export function reviewedTokyoDay<T extends RegionalSnapshot>(input:T):T{
   return [{...l,name:q.lines[0],from:fwd?q.ends[0]:q.ends[1],to:fwd?q.ends[1]:q.ends[0],note:`OCCTOの実績は${l.name}の1行（${q.lines.join('・')}の合計とみられる。地図では同じ経路に併架）。容量は回線別のため割り当てない。`}];};
  const reviewed=day.actual.lines.flatMap(l=>{const p=parallel(l);if(p)return p.map(x=>({...l,...x}));const r=review(l);return r?[{...l,...r}]:[];});
  const flips=SIGN_CHECKS.filter(c=>needsSignFlip(reviewed,c,day.date));
- const lines=reviewed.map(l=>{const c=flips.find(c=>c.line===l.name&&c.voltageKV===l.voltageKV);return c?{...l,values:l.values.map((v:number|null)=>v==null?v:-v),note:(l.note?l.note+' ':'')+c.why}:l;});
+ const unknown=SIGN_CHECKS.filter(c=>signUnknown(reviewed,c,day.date));
+ const lines=reviewed.map(l=>{const x=unknown.find(c=>c.line===l.name&&c.voltageKV===l.voltageKV);if(x)return {...l,values:l.values.map(()=>null),note:(l.note?l.note+' ':'')+`この日は向きを判定できないため、潮流を未確認にしています（判定に使う${x.pair}の値が、この日の OCCTO の公表にない）。`};
+  const c=flips.find(c=>c.line===l.name&&c.voltageKV===l.voltageKV);return c?{...l,values:l.values.map((v:number|null)=>v==null?v:-v),note:(l.note?l.note+' ':'')+c.why}:l;});
  return {...day,actual:{...day.actual,lines},capacities:day.capacities.flatMap(c=>{const r=review(c);return r?[{...c,...r}]:[];})};
 }
 const edge=(a:number[],b:number[])=>[a.join(','),b.join(',')].sort().join('|');

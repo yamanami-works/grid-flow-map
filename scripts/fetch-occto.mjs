@@ -8,6 +8,7 @@ import {mkdirSync, writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {readLimited as readLimitedBase} from './read-limited.mjs';
+import {plainSafe} from './flow-shape.mjs';
 
 const BASE = 'https://occtonet3.occto.or.jp/public/dfw/RP11/OCCTO/';
 const UA = 'powerflow-site occto fetch';
@@ -32,7 +33,7 @@ export function judge(data, {kind, allowEmptyCapacity = false} = {}) {
   if (allowEmptyCapacity && kind === 'capacity' && capacityNotPublished(data)) return 'empty';
   const errors = data?.root?.errMessage;
   if (errors?.length) {
-    throw Error('Incomplete or failed OCCTO response: ' + JSON.stringify(errors).slice(0, 200));
+    throw Error(plainSafe('Incomplete or failed OCCTO response: ' + JSON.stringify(errors).slice(0, 200)));
   }
   const table = data?.root?.bizRoot?.table?.table1?.table1;
   if (Number(table?.totalPage) > 1 || !table?.rows?.length) throw Error('Incomplete or failed OCCTO response');

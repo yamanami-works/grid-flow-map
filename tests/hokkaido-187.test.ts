@@ -5,6 +5,7 @@ import {reviewedHokkaidoDay} from '../src/hokkaido-domain.ts';
 import {referenceFlowPath} from '../src/flow-path.ts';
 import {capacityReferenceUsage} from '../src/occto-domain.ts';
 import {uniqueAssets,combineRegionDays} from '../src/regions.ts';
+import {typicalDay} from '../scripts/flow-shape.mjs';
 const data=JSON.parse(readFileSync('public/data/hokkaido-hokuto.json','utf8'));
 const raw=JSON.parse(readFileSync('public/data/hokkaido-flow.json','utf8'));
 test('Ohno 187 reaches both reference parcels without bridging or absorbing adjacent 66kV parcel',()=>{
@@ -20,7 +21,7 @@ test('Ohno 187 reaches both reference parcels without bridging or absorbing adja
  assert.equal(uniqueAssets([...data.facilities,...data.facilities]).length,data.facilities.length);
 });
 test('Reviewed Ohno aliases preserve ID and missing/zero, and capacity is directional',()=>{
- const day=raw.days.find((d:any)=>d.actual.lines.some((l:any)=>l.name==='大野線'));assert.ok(day);
+ const day=typicalDay(raw);assert.ok(day);
  const source=day.actual.lines.find((l:any)=>l.name==='大野線');const reviewed=reviewedHokkaidoDay(day);
  const line=reviewed.actual.lines.find((l:any)=>l.name==='大野線')!;assert.ok(line);assert.equal(line.id,source.id);assert.deepEqual(line.values,source.values);
  assert.equal(line.from,'北七飯変電所');assert.equal(line.to,'大野変電所');

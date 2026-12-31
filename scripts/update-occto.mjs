@@ -1,7 +1,8 @@
 import {readdir,readFile,rename,writeFile,mkdir,open,unlink} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
-import {windowDates,refreshTargets,checkRegression,publishFile,refreshDays,keepCapacities} from './occto-publication.mjs';
+import {windowDates,refreshTargets,checkRegression,publishFile,refreshDays,settleDay} from './occto-publication.mjs';
 import {areaFetcher} from './fetch-occto.mjs';
+import {logSafe} from './flow-shape.mjs';
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(new Date());
 async function history(end){
  const allowed=new Set(windowDates(end));
@@ -23,11 +24,11 @@ async function refresh(){
   // 運用容量がOCCTO側で未公表（YA000010SW）の日は実績だけ使う。その日に前に取れた運用容量は残す（2026-10-30 オーナー承認 保留33）
   await fetchDay(date);
   const file=`public/data/occto/${date}.json`,prev=existing.find(d=>d.date===date);
-  // 線の ID は運用容量の行から決めるので、容量が空でも ID が変わらないよう、その日（なければ直近の日）の容量の入ったファイルを渡す
-  // 窓の中のどの日も容量が空なら渡すファイルがなく ID が occto-i になるが、そのときは checkRegression で止まる（想定どおり）
+  // 線の ID は公表の行の一覧で決める。一覧にない新しい行は運用容量の行の番号を使うので、容量が空の日はその日（なければ直近の日）の容量の入ったファイルを渡す（scripts/tohoku-flow.mjs）
+  // その日の表から欠けた行・コマは、その分だけ前回の公表値を残す（settleDay、保留177-D）
   const idDay=prev?.capacities?.length?prev:existing.find(d=>d.capacities?.length);
   execFileSync(process.execPath,['scripts/import-occto.mjs',date,file+'.tmp',...(idDay?[`public/data/occto/${idDay.date}.json`]:[])],{stdio:'inherit',windowsHide:true});
-  const next=keepCapacities(JSON.parse(await readFile(file+'.tmp','utf8')),prev);
+  const next=settleDay('occto-tohoku',JSON.parse(await readFile(file+'.tmp','utf8')),prev);
   checkRegression({days:existing},[next]);await writeFile(file+'.tmp',JSON.stringify(next));await rename(file+'.tmp',file);
  },publish,date=>windowDates(end).slice(0,2).includes(date));
 }
@@ -56,4 +57,4 @@ async function run(){
  finally{await unlink(lock);}
 }
 if(process.argv.includes('--publish'))await publish(); // repackaging is NOT a source check
-else {await run().catch(e=>{if(!process.argv.includes('--watch'))throw e;console.error('Refresh failed; previous data retained:',e.message)});if(process.argv.includes('--watch'))setInterval(()=>run().catch(e=>console.error('Refresh failed; previous data retained:',e.message)),30*60*1000);}
+else {await run().catch(e=>{if(!process.argv.includes('--watch'))throw e;console.error('Refresh failed; previous data retained:',logSafe(e.message))});if(process.argv.includes('--watch'))setInterval(()=>run().catch(e=>console.error('Refresh failed; previous data retained:',logSafe(e.message))),30*60*1000);}

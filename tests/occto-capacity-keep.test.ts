@@ -40,9 +40,9 @@ test('各地域の取り込み（北海道・東京・中部・北陸・関西�
 test('東北：未公表の応答では容量は空・実績は残り、線の ID は前に取れた容量で決めて変えない（2026-10-30 保留33）',async()=>{
  const {tohokuSnapshot}=await import('../scripts/tohoku-flow.mjs');
  const geo={facilities:[]},src=[{retrievedAt:'2026-10-30T01:00:00.000Z'},{retrievedAt:'2026-10-30T01:00:00.000Z'}];
- const full=tohokuSnapshot(actual,capacity,'2026-10-30',src,geo);
+ const full=tohokuSnapshot(actual,capacity,'2026-10-30',src,geo,[],[]);
  assert.equal(full.actual.lines[0].id,'0001');assert.equal(full.capacities[0].capacityMW,500);
- const empty=tohokuSnapshot(actual,notPublished,'2026-10-30',src,geo,full.capacities);
+ const empty=tohokuSnapshot(actual,notPublished,'2026-10-30',src,geo,full.capacities,[]);
  assert.deepEqual(empty.capacities,[]);assert.equal(empty.actual.lines[0].values[0],100);assert.equal(empty.actual.lines[0].id,'0001');
  assert.equal(keepCapacities(empty,full).capacities[0].capacityMW,500);
  assert.throws(()=>tohokuSnapshot(actual,{root:{errMessage:{msgId:'OTHER'}}},'2026-10-30',src,geo),/OCCTO error/);
@@ -56,7 +56,7 @@ test('誤りなしの0件の応答でも、9地域とも容量は空・実績は
  }
  const {tohokuSnapshot}=await import('../scripts/tohoku-flow.mjs');
  const geo={facilities:[]},at=(t:string)=>[{retrievedAt:t},{retrievedAt:t}];
- const full=tohokuSnapshot(actual,capacity,'2026-12-22',at('2026-12-22T01:00:00.000Z'),geo),d=tohokuSnapshot(actual,zeroRows,'2026-12-22',at('2026-12-22T05:00:00.000Z'),geo,full.capacities);
+ const full=tohokuSnapshot(actual,capacity,'2026-12-22',at('2026-12-22T01:00:00.000Z'),geo,[],[]),d=tohokuSnapshot(actual,zeroRows,'2026-12-22',at('2026-12-22T05:00:00.000Z'),geo,full.capacities,[]);
  assert.deepEqual(d.capacities,[]);assert.equal(d.actual.lines[0].id,'0001');assert.equal(d.actual.lines[0].values[0],100);
  const kept=keepCapacities(d,full);assert.equal(kept.capacities[0].capacityMW,500);assert.equal(kept.capacityRetrievedAt,'2026-12-22T01:00:00.000Z');
 });

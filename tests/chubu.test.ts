@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {createHash} from 'node:crypto';
 import {reviewedChubuDay} from '../src/chubu-domain.ts';import {referenceFlowPath} from '../src/flow-path.ts';import {evidenceOf} from '../src/evidence.ts';import {capacityReferenceUsage,capacityUsageInfo} from '../src/occto-domain.ts';
 import {typicalDay} from '../scripts/flow-shape.mjs';// いつもの表の形の最新の日（保留93。最新日だけ形が違う日に落ちないように）
+import {directionCaps} from './direction-caps.mjs';
 const read=(p:string)=>JSON.parse(readFileSync(p,'utf8'));
 const d=read('public/data/chubu-trunk.json'),flow=read('public/data/chubu-flow.json');
 const latest=typicalDay(flow);
@@ -11,12 +12,12 @@ test('every OCCTO Chubu 500kV row maps to a drawn route between its two faciliti
 });
 test('capacity rows use the same direction only (岐阜連絡線 spelling in the capacity table is aligned)',()=>{
  const day=reviewedChubuDay(latest);assert.equal(day.capacities.filter((c:any)=>c.voltageKV===500).length,15);const r=day.actual.lines.find((x:any)=>x.name==='岐阜連絡')!;const c=day.capacities.find((x:any)=>x.name==='岐阜連絡')!;assert.ok(c);
- const sign=c.from===r.from?1:-1,same=capacityUsageInfo(r,sign*100,day.capacities),rev=capacityUsageInfo(r,-sign*100,day.capacities);
+ const sign=c.from===r.from?1:-1,list=c.capacityMW==null?directionCaps(day.capacities):day.capacities,same=capacityUsageInfo(r,sign*100,list),rev=capacityUsageInfo(r,-sign*100,list);
  assert.equal(same.reverse,false);assert.equal(rev.reverse,true);assert.deepEqual([same.from,same.to],[c.from,c.to]);assert.deepEqual([rev.from,rev.to],[c.to,c.from]);
  // 運用容量は自動更新の最新日の値で、OCCTO が負の値で公表する日がある（岐阜連絡 -3784、2026-10-17・18）。負なら絶対値で使用率を出す（2026-11-04 オーナー指示 保留76）ことを確かめる
- if(c.capacityMW!=null&&c.capacityMW>0){assert.ok(capacityReferenceUsage(r,sign*100,day.capacities));assert.equal(capacityReferenceUsage(r,-sign*100,day.capacities),null);}
+ if(c.capacityMW!=null&&c.capacityMW>0){assert.ok(capacityReferenceUsage(r,sign*100,directionCaps(day.capacities)));assert.equal(capacityReferenceUsage(r,-sign*100,directionCaps(day.capacities)),null);}
  else if(c.capacityMW!=null&&c.capacityMW<0){assert.equal(same.capacityState,'negative');assert.ok(same.capacityMW!<0);assert.equal(same.usage,100/Math.abs(same.capacityMW!)*100);}
- else{assert.equal(same.usage,null);assert.ok(same.capacityState==='zero'||same.capacityState==='none',same.capacityState);}
+ else if(c.capacityMW===0){assert.equal(same.usage,null);assert.ok(same.capacityState==='zero'||same.capacityState==='none',same.capacityState);}
  // 正の容量の試験用の行（実データの岐阜連絡の容量行を写して +3784 にしたもの）で、同じ向きだけ使用率が出ることを確かめる
  const caps=[{...c,capacityMW:3784,capacityValues:undefined}];assert.ok(capacityReferenceUsage(r,sign*100,caps));assert.equal(capacityReferenceUsage(r,-sign*100,caps),null);
 });

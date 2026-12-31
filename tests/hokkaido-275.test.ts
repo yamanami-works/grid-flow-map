@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
 import {referenceFlowPath} from '../src/flow-path.ts';import {reviewedHokkaidoDay} from '../src/hokkaido-domain.ts';import {capacityReferenceUsage} from '../src/occto-domain.ts';
 import {typicalDay} from '../scripts/flow-shape.mjs';// いつもの表の形の最新の日（保留93。最新日だけ形が違う日に落ちないように）
+import {directionCaps} from './direction-caps.mjs';
 const read=(p:string)=>JSON.parse(readFileSync(p,'utf8'));
 const data=read('public/data/hokkaido-hokuto.json'),review=read('docs/research/hokkaido-275-route.json'),raw=read('public/data/hokkaido-flow.json');
 for(const r of review.routes)test(`${r.name}: real connected edges, exact terminals, no artificial links`,()=>{
@@ -18,7 +19,7 @@ for(const r of review.routes)test(`${r.name}: real connected edges, exact termin
 
 test('275kV geographic additions do not invent flow; Karikachi uses exact reverse capacity',()=>{
  const day=typicalDay(raw),mapped=reviewedHokkaidoDay(day);const k=mapped.actual.lines.find(l=>l.name==='狩勝幹線')!;assert.ok(k);assert.ok(referenceFlowPath(k,data.lines,false));assert.equal(k.from,'北新得変電所');assert.equal(k.to,'南早来変電所');assert.deepEqual(k.values,day.actual.lines.find((l:any)=>l.name===k.name).values);
- const caps=mapped.capacities.filter(c=>c.name===k.name);assert.equal(caps.length,1);assert.equal(caps[0].from,k.to);assert.equal(caps[0].to,k.from);assert.equal(capacityReferenceUsage(k,100,caps),null);assert.equal(capacityReferenceUsage(k,-100,caps),100/caps[0].capacityMW*100);
+ const caps=directionCaps(mapped.capacities.filter(c=>c.name===k.name));assert.equal(caps.length,1);assert.equal(caps[0].from,k.to);assert.equal(caps[0].to,k.from);assert.equal(capacityReferenceUsage(k,100,caps),null);assert.equal(capacityReferenceUsage(k,-100,caps),100/caps[0].capacityMW*100);
  assert.ok(!mapped.actual.lines.some(l=>['泊幹線','石狩火力幹線'].includes(l.name)));
  assert.ok(!('equipmentMW' in review.routes.find((r:any)=>r.name==='石狩火力幹線')),'容量の値を持たない'); // 調査 JSON の容量のキーは保留95 ⑤-4 で消した
  for(const f of ['西野変電所','西当別変電所','南早来変電所','北新得変電所'])assert.equal(data.facilities.filter((x:any)=>x.name===f).length,1);

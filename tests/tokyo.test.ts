@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync,existsSync} from 'node:fs';
 import {reviewedTokyoDay,withoutTokyoOverlap} from '../src/tokyo-domain.ts';import {referenceFlowPath} from '../src/flow-path.ts';import {capacityReferenceUsage} from '../src/occto-domain.ts';import {uniqueAssets,combineRegionDays} from '../src/regions.ts';import {plansForRegion} from '../src/change-plans.ts';
 import {typicalDay} from '../scripts/flow-shape.mjs';// いつもの表の形の最新の日（保留93。最新日だけ形が違う日に落ちないように）
+import {directionCaps} from './direction-caps.mjs';
 // 2026-10-16 京浜線3・4L・東京南線3・4L の経路の差し替え（と京浜線1・2L の線分の入れ替え）：OSMの原本（data/raw/tokyo-275/lines-south.json）から直接作った線分。原本との照合は下の個別のテスト
 const REROUTED_34L=new Set(['tokyo-section-102','tokyo-section-103','tokyo-section-104']),REROUTED_WAYS=new Set([161967895,161967897,156415470,91828740,1383900536,161967889,161967890,161967893]);
 // 2026-10-17 No.31 を千葉火力線3・4L（way 704195151、held-cables.json）へ移した。元の採用表（tokyo-275-adopted.json）の辺にはないので同じく除く
@@ -20,7 +21,7 @@ test('Tokyo sections (incl. the 相馬双葉幹線 tie and the 東清水線 unde
  assert.equal(day.actual.lines.length,88);for(const r of day.actual.lines){assert.ok(referenceFlowPath(r,d.lines,false),r.name);assert.equal(r.id.startsWith('tk-'),true);}
 });
 test('Tokyo direction-specific capacity never substitutes reverse capacity',()=>{
- const r=day.actual.lines.find((r:any)=>r.name==='川内線')!;assert.equal(r.from,'南いわき開閉所');assert.equal(capacityReferenceUsage(r,100,day.capacities),null);assert.ok(capacityReferenceUsage(r,-100,day.capacities)!>0);
+ const r=day.actual.lines.find((r:any)=>r.name==='川内線')!;assert.equal(r.from,'南いわき開閉所');assert.equal(capacityReferenceUsage(r,100,directionCaps(day.capacities)),null);assert.ok(capacityReferenceUsage(r,-100,directionCaps(day.capacities))!>0);
  const unknown={...r,to:'未確認'};assert.equal(reviewedTokyoDay({...day,actual:{...day.actual,lines:[unknown]}}).actual.lines.length,0);
 });
 test('national removes identical Tokyo edges, preserves base input and shared facility identity',()=>{

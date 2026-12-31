@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
 import {referenceFlowPath} from '../src/flow-path.ts';import {reviewedHokkaidoDay} from '../src/hokkaido-domain.ts';import {capacityReferenceUsage} from '../src/occto-domain.ts';
 import {typicalDay} from '../scripts/flow-shape.mjs';// いつもの表の形の最新の日（保留93。最新日だけ形が違う日に落ちないように）
+import {directionCaps} from './direction-caps.mjs';
 const read=(p:string)=>JSON.parse(readFileSync(p,'utf8'));const data=read('public/data/hokkaido-hokuto.json'),review=read('docs/research/hokkaido-east-187-route.json'),raw=read('public/data/hokkaido-flow.json');
 for(const r of review.routes)test(`${r.name}: 187kV route reaches its own public terminals without 275kV inference`,()=>{
  const line=data.lines.find((l:any)=>l.name===r.name);assert.equal(line.voltageKV,187);assert.equal(line.currentType,'ac');assert.deepEqual(line.paths,r.lines.map((l:any)=>l.coordinatesLatLon));
@@ -13,7 +14,7 @@ for(const r of review.routes)test(`${r.name}: 187kV route reaches its own public
 
 test('Eastern sections retain independent observations and direction-specific capacity',()=>{
  const day=typicalDay(raw),mapped=reviewedHokkaidoDay(day),ids=new Set();
- for(const r of review.routes){const l=mapped.actual.lines.find((x:any)=>x.name===r.name)!;assert.ok(l);ids.add(l.id);assert.ok(referenceFlowPath(l,data.lines,false));assert.deepEqual(l.values,day.actual.lines.find((x:any)=>x.id===l.id).values);const c=mapped.capacities.find((x:any)=>x.name===r.name)!;assert.ok(c);const sign=c.from===l.from?1:-1;assert.ok(capacityReferenceUsage(l,sign*100,mapped.capacities));assert.equal(capacityReferenceUsage(l,-sign*100,mapped.capacities),null);}
+ for(const r of review.routes){const l=mapped.actual.lines.find((x:any)=>x.name===r.name)!;assert.ok(l);ids.add(l.id);assert.ok(referenceFlowPath(l,data.lines,false));assert.deepEqual(l.values,day.actual.lines.find((x:any)=>x.id===l.id).values);const c=mapped.capacities.find((x:any)=>x.name===r.name)!;assert.ok(c);const sign=c.from===l.from?1:-1;assert.ok(capacityReferenceUsage(l,sign*100,directionCaps(mapped.capacities)));assert.equal(capacityReferenceUsage(l,-sign*100,directionCaps(mapped.capacities)),null);}
  assert.equal(ids.size,3);// 胆振幹線は公表の端点とOSMの経路が一致しないので公表区間としては描かない。2026-10-04 から公表台帳の線（ledger-、C区分・要注意）としてだけ描く
  assert.ok(data.lines.filter((l:any)=>l.name==='胆振幹線').every((l:any)=>l.id.startsWith('ledger-')&&l.attributes.some((a:any)=>a.label.startsWith('要注意'))));
  assert.equal(data.facilities.filter((f:any)=>f.name==='双葉開閉所').length,1);assert.equal(data.facilities.find((f:any)=>f.name==='双葉開閉所').id,'way/254548831');assert.equal(data.facilities.find((f:any)=>f.name==='西双葉開閉所').id,'way/518829081');

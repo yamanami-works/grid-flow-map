@@ -47,7 +47,7 @@ test('潮流の欄：連系線の合計値の行（01 北本・新北本、03 �
  for(const id of ['tie-02-相馬双葉幹線','tie-09-本四連系線','tie-10-関門連系線','tie-04-三重東近江線','ks-ce7cccefc52cf260','oc-01'])assert.equal(tieFlowGroupNote(id),null,id);
  // 実データの連系線の行で、対象の5線に当たり、ほかの行には当たらない
  const {readFileSync}=await import('node:fs');
- const t=JSON.parse(readFileSync('public/data/tie-flow.json','utf8'));const has=(d:any,c:string)=>d.actual.lines.some((l:any)=>l.id.startsWith('tie-'+c+'-'));const day=t.days.find((d:any)=>['01','03','07'].every(c=>has(d,c)));assert.ok(day,'行01・03・07 がそろった日がある');
+ const t=JSON.parse(readFileSync('public/data/tie-flow.json','utf8'));const has=(d:any,c:string)=>d.actual.lines.some((l:any)=>l.id.startsWith('tie-'+c+'-'));const day=(await import('../scripts/flow-shape.mjs')).typicalDay(t);assert.ok(['01','03','07'].every(c=>has(day,c)),'行01・03・07 がそろった日がある');
  assert.deepEqual(day.actual.lines.filter((l:any)=>tieFlowGroupNote(l.id)).map((l:any)=>l.name).sort(),['北本直流幹線','北斗今別直流幹線（新北本連系）','山崎智頭線','西播東岡山線','飛騨信濃直流幹線'].sort());
  const base={mw:null,from:'飛騨信濃直流幹線の変換所',to:'飛騨変換所',time:'t',usage:null,usageColor:'#999',capacityMW:null,spark:[],sparkIndex:0};
  const html=flowCardHtml({...base,sumNote:tieFlowGroups['03']});
