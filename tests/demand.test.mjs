@@ -10,6 +10,7 @@ import {targetDays, run} from '../scripts/fetch-demand.mjs';
 import {warn} from '../scripts/fetch-nra-status.mjs';
 import {demandAt, demandStale, demandLines, demandView, isDemand, chartPath, niceScale, DEMAND_KEYS} from '../src/demand.ts';
 import {AREAS} from '../src/schematic-layout.ts';
+import {settledIndex} from '../src/occto-time.ts';
 
 // 見出しは Shift_JIS。「当日実績(５分間隔値)(万kW)」のバイト列（手元で書き出したもの）
 const HEAD = Buffer.from('444154452c54494d452c939693fa8ec090d128825495aa8ad48a75926c2928969c6b5729', 'hex');
@@ -168,6 +169,20 @@ test('画面：合計と9エリアを決まった順で渡す。エリア別が�
 test('グラフ：値のない時刻で線を切り、0 にしない。1点だけの値は点になる。縦軸はきりのよい目盛り', () => {
   const x = i => i, y = v => v; assert.equal(chartPath([1, 2, null, 4, null, 6, 7], x, y), 'M0.0 1.0L1.0 2.0M3.0 4.0h0M5.0 6.0L6.0 7.0'); assert.equal(chartPath([null, null], x, y), ''); assert.equal(chartPath([5], x, y), 'M0.0 5.0h0');
   for (const [lo, hi] of [[8142, 10109], [2510, 3480], [238, 299], [300, 300], [1, 9999], [299, 301]]) { const s = niceScale(lo, hi), n = (s.hi - s.lo) / s.step; assert.ok(s.lo <= lo && s.hi >= hi && s.hi > s.lo && Number.isInteger(s.step) && Number.isInteger(n) && n >= 1 && n <= 6, `${lo}-${hi}`); }
+});
+test('画面：ありえない大きさの値は未確認にする（桁外れの値でグラフの目盛りが終わらなくなるのを防ぐ）。範囲は保存時と同じ', () => {
+  const one = (total, tokyo) => { const d = withAreas('2026-12-30'); d.values[20] = total; d.areas.tokyo.values[20] = tokyo; return d; };
+  const show = d => { const v = demandView(document0([d]), '2026-12-30', 20); return [v.items[0].value, v.items[0].values[20], demandAt(document0([d]), '2026-12-30', 20), v.items.find(x => x.key === 'tokyo').value, v.items.find(x => x.key === 'tokyo').values[20]]; };
+  const document0 = days => ({schemaVersion: 1, unit: '万kW', days});
+  for (const v of [1e17, 1e308, -5, 0]) assert.deepEqual(show(one(v, v)), Array(5).fill(null), String(v));
+  for (const [total, tokyo] of [[3000, 1], [20000, 9999]]) { assert.deepEqual(show(one(total, tokyo)), [total, total, total, tokyo, tokyo]); validateDemand(document([one(total, null)])); assert.equal(tidyAreas(one(null, tokyo)).areas.tokyo.values[20], tokyo); }
+  for (const [total, tokyo] of [[2999, 0], [20001, 10000]]) { assert.deepEqual(show(one(total, tokyo)), Array(5).fill(null)); assert.throws(() => document([one(total, null)])); assert.equal(tidyAreas(one(null, tokyo)).areas.tokyo, undefined); }
+  const huge = demandView(document0([{...withAreas('2026-12-30'), values: Array(48).fill(1e17)}]), '2026-12-30', 20).items[0]; assert.ok(huge.values.every(v => v === null));
+  const mixed = document0([one(1e17, 1)]); mixed.days[0].values.fill(null, 21);
+  assert.equal(settledIndex(20, [{values: Array(48).fill(1)}], demandView(mixed, '2026-12-30', 20).items[0].values), 19, '最新の値が範囲外なら、模式図は前の時刻で開く');
+  for (const [minutes, stale] of [[120, false], [121, true]]) assert.equal(demandStale(mixed, Date.parse('2026-12-30T09:30:00+09:00') + minutes * 60000), stale, '範囲内の最新（9:30）から数える');
+  assert.match(readFileSync('src/real.ts', 'utf8'), /settledIndex\(hourIndex,.*demandView\(demand,day,hourIndex\)\.items\[0\]\.values\)/, '時刻の選び方にも範囲を確かめた値を渡す');
+  assert.equal(demandStale(document0([{...day('2026-12-30'), values: Array(48).fill(1e17)}]), Date.parse('2026-12-30T23:30:00+09:00')), true, '範囲外の値だけなら、更新が止まっている扱い');
 });
 test('画面：その時刻の値がなければ未確認（null）。更新停止は、値のある最新の時刻から120分', () => {
   const d = document([day('2026-12-29'), day('2026-12-30', 21)]); assert.ok(isDemand(d)); assert.ok(!isDemand({...d, days: [{...d.days[0], values: [1]}]}));

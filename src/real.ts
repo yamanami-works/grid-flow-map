@@ -1191,7 +1191,7 @@ function selectRegionTime(latest:boolean){
  // 連系線の表示：三重東近江線・越前嶺南線は各地域の公表値からの推定で、OCCTO の連系線の公表より先に値が出る。推定でない線に値のある最新時刻にする（2026-10-10）
  if(latest&&region==='tie'&&occtoDays.length){const d=occtoDays[0],pub=d.actual.lines.filter(l=>!/^推定/.test(l.note??''));for(let i=47;i>=0;i--)if(pub.some(l=>l.values[i]!=null)){hourIndex=i;break;}}
  // 模式図で最新を見ているとき：需要と連系線もそろっている時刻にする（2026-12-30）。地図の最新の時刻は変えない
- if(latest&&(schematic||schematicOpening)&&occtoDays.length)hourIndex=settledIndex(hourIndex,tieDays.find(d=>d.date===day)?.actual.lines??[],demand?.days.find(d=>d.date===day)?.values??null);
+ if(latest&&(schematic||schematicOpening)&&occtoDays.length)hourIndex=settledIndex(hourIndex,tieDays.find(d=>d.date===day)?.actual.lines??[],demandView(demand,day,hourIndex).items[0].values);
  occto=flowLoading===day?null:occtoDays.find(d=>d.date===day)??null;// 読み込み中は前の日の値を残さない
  if(!official&&occto)official={schemaVersion:1,usage:'OCCTO公表データ',sources:{actual:{url:occto.sourceUrl,retrievedAt:occto.retrievedAt,sha256:''}},actual:occto.actual,forecast:{published:'未収録',records:[]},substations:{published:'未収録',records:[]}};
  if(official)official.actual=occto?.actual??{times:[],originalTimes:[],lines:[]};

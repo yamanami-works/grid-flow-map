@@ -14,18 +14,22 @@ export const isDemand = (d: unknown): d is Demand => {
 };
 const dayOf = (d: Demand | null, date: string) => d?.days.find(x => x.date === date);
 const NONE: Values = Array(48).fill(null);
+/** ありえる範囲（万kW。scripts/demand.mjs の保存時の範囲と同じ）。外れた値は未確認にする（桁外れの値でグラフの目盛りが終わらなくなるのも防ぐ） */
+const RANGE = { total: [3000, 20000], area: [1, 9999] } as const;
+const inRange = (v: number | null, [min, max]: readonly [number, number]) => v !== null && v >= min && v <= max ? v : null;
 /** その日の合計かエリア別の値と取得日時。エリア別がない日・形が違うときは null（9エリア計の表示は続ける） */
 function part(x: Day | undefined, key: DemandKey): { retrievedAt: string; values: Values } | null {
-  if (!x || key === 'total') return x ?? null;
+  if (!x) return null;
+  if (key === 'total') return { retrievedAt: x.retrievedAt, values: x.values.map(v => inRange(v, RANGE.total)) };
   const a = x.areas && typeof x.areas === 'object' && Object.hasOwn(x.areas, key) ? (x.areas as Record<string, { retrievedAt?: unknown; values?: unknown } | null>)[key] : null;
-  return a && typeof a.retrievedAt === 'string' && Array.isArray(a.values) && a.values.length === 48 && a.values.every(v => v === null || Number.isFinite(v)) ? a as { retrievedAt: string; values: Values } : null;
+  return a && typeof a.retrievedAt === 'string' && Array.isArray(a.values) && a.values.length === 48 && a.values.every(v => v === null || Number.isFinite(v)) ? { retrievedAt: a.retrievedAt, values: (a.values as Values).map(v => inRange(v, RANGE.area)) } : null;
 }
 /** 表示中の時刻（30分ごとの番号）の値。その日・その時刻の値がなければ null（未確認） */
-export const demandAt = (d: Demand | null, date: string, index: number): number | null => dayOf(d, date)?.values[index] ?? null;
+export const demandAt = (d: Demand | null, date: string, index: number): number | null => inRange(dayOf(d, date)?.values[index] ?? null, RANGE.total);
 /** 値のある最新の時刻から120分を超えたら、更新が止まっているとみなす（取得日時では見ない） */
 export function demandStale(d: Demand | null, now: number): boolean {
   if (!d) return false; // 読み込み中。読めなければ値の欄が「未確認」になる
-  for (const x of [...d.days].reverse()) for (let i = 47; i >= 0; i--) if (x.values[i] !== null) return now - (Date.parse(x.date + 'T00:00:00+09:00') + i * 1800000) > 120 * 60000;
+  for (const x of [...d.days].reverse()) for (let i = 47; i >= 0; i--) if (inRange(x.values[i], RANGE.total) !== null) return now - (Date.parse(x.date + 'T00:00:00+09:00') + i * 1800000) > 120 * 60000;
   return true;
 }
 /** 押したときの説明 */
