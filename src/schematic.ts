@@ -5,7 +5,7 @@ import './schematic.css';
 import { chartPath, DEMAND_KEYS, niceScale, type DemandKey, type DemandView } from './demand';
 import { band } from './domain';
 import { drawParticles, particleLook, FRAME_MS, type DrawItem, type ParticlePalette } from './flow-particle';
-import { areaNet, rowDirection } from './schematic-flow';
+import { areaNet, rowDirection, tieDirection } from './schematic-flow';
 import { AREAS, LINES, NANPUKU, NODES, TIES, TWO_ROWS, VIEW, isTap, type LayoutEnd, type LayoutLine, type LayoutNode } from './schematic-layout';
 
 export type HostLine = { id: string; name: string; voltageKV: number; bold: boolean; row: { name: string; voltageKV: number; from: string; to: string } | null; mw: number | null; usage: number | null; capacityMW: number | null; total: boolean; estimated: boolean };
@@ -72,7 +72,9 @@ const SHAPES: LineShape[] = LINES.map(layout => {
   return { layout, pts, d: 'M' + pts.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join('L'), spot: numberSpot(layout), box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
 });
 type LineEls = { casing: SVGPathElement; body: SVGPathElement; core: SVGPathElement; hit: SVGPathElement; num: SVGGElement; arrow: SVGPathElement; mw: SVGTextElement; pct: SVGTextElement };
-type TieEls = { frame: SVGRectElement; dir: SVGTextElement; values: SVGTextElement[]; note: SVGTextElement };
+/** 連系線の枠の矢印（右向き、中心が原点。長さ96・高さ15.6） */
+const TIE_ARROW = 'M-48,-3.3H30V-7.8L48,0L30,7.8V3.3H-48Z';
+type TieEls = { frame: SVGRectElement; dir: SVGTextElement; arrow: SVGPathElement; center: string; values: SVGTextElement[]; note: SVGTextElement };
 type Panel = { root: HTMLElement; x0: number; width: number; lines: (LineEls | null)[]; nodes: Map<string, { g: SVGGElement; face: SVGRectElement }>; nets: Map<string, SVGTextElement>; demands: Map<string, SVGTextElement>; ties: Map<string, TieEls> };
 
 const HTML = `<header class="sch-head"><div class="sch-title"><h1>基幹系統 模式図（30分ごとの値）</h1><p>OCCTOの公表値をもとにした図です。リアルタイムではなく、OCCTOの画面でもありません</p></div>
@@ -144,10 +146,11 @@ export class SchematicView {
     for (const t of TIES) {
       const x = X(t.at[0]), y = Y(t.at[1]), w = 119; if (!inside(x, x + w)) continue;
       const frame = svg('rect', { x, y, width: w, rx: 5, fill: '#0a0f16', 'stroke-width': 1.6 }, fixed);
-      svg('text', { x: x + w / 2, y: y + 16, 'font-size': 13, 'font-weight': 700, fill: '#cfe3f7', 'text-anchor': 'middle' }, fixed, t.left + '⇔' + t.right);
+      for (const [name, at, anchor] of [[t.left, x + 8, 'start'], [t.right, x + w - 8, 'end']] as const) svg('text', { x: at, y: y + 16, 'font-size': 13, 'font-weight': 700, fill: '#cfe3f7', 'text-anchor': anchor }, fixed, name);
+      const arrow = svg('path', { d: TIE_ARROW, role: 'img', display: 'none' }, fixed), center = `translate(${x + w / 2},${y + 27.3})`; // 左右の名前をつなぐ矢印
       const dir = svg('text', { x: x + w / 2, y: y + 33, 'font-size': 12.5, 'font-weight': 600, 'text-anchor': 'middle' }, fixed);
       const values = ['潮流', '運用容量', '使用率'].map((k, i) => { svg('text', { x: x + 6, y: y + 50 + i * 16, 'font-size': 11.5, fill: '#86b4de' }, fixed, k); return svg('text', { x: x + w - 6, y: y + 50 + i * 16, 'font-size': i ? 12.5 : 15, 'font-weight': 700, fill: i ? '#e6eef6' : '#fff', 'text-anchor': 'end' }, fixed); });
-      out.ties.set(t.line, { frame, dir, values, note: svg('text', { x: x + w / 2, y: y + 97, 'font-size': 11, fill: '#ffcf70', 'text-anchor': 'middle' }, fixed) });
+      out.ties.set(t.line, { frame, dir, arrow, center, values, note: svg('text', { x: x + w / 2, y: y + 97, 'font-size': 11, fill: '#ffcf70', 'text-anchor': 'middle' }, fixed) });
     }
     return out;
   }
@@ -196,10 +199,12 @@ export class SchematicView {
     for (const t of TIES) {
       const s = byId.get(t.line), mw = value(t.line), usage = t.line === NANPUKU || mw === null ? null : s?.usage ?? null, cap = t.line === NANPUKU || mw === null ? null : s?.host?.capacityMW ?? null;
       const color = usage === null ? null : PALETTE[band(usage)], note = t.note ?? (t.line === NANPUKU ? '計算値' : guessed(t.line) ? '推定' : '');
-      const dir = mw === null ? '未確認' : mw === 0 ? '流れなし' : t.left + ((mw > 0) === (t.from === t.left) ? '→' : '←') + t.right;
+      const way = tieDirection(t, mw), flows = way === 'right' || way === 'left', label = way === 'right' ? `${t.left}から${t.right}へ` : way === 'left' ? `${t.right}から${t.left}へ` : null;
       for (const p of this.panels) {
         const e = p.ties.get(t.line); if (!e) continue;
-        set(e.frame, { height: note ? 103 : 88, stroke: color ?? '#5b6c7f' }); set(e.dir, { fill: color ?? '#d6e0ea' }); e.dir.textContent = dir; e.note.textContent = note;
+        set(e.frame, { height: note ? 103 : 88, stroke: color ?? '#5b6c7f' }); set(e.dir, { fill: color ?? '#d6e0ea' }); e.dir.textContent = flows ? '' : way === 'none' ? '流れなし' : '未確認';
+        set(e.arrow, { display: flows ? null : 'none', fill: color ?? '#d6e0ea', transform: e.center + (way === 'left' ? 'rotate(180)' : ''), 'aria-label': label }); // 矢印と文字は、どちらか片方だけ
+        e.note.textContent = note;
         [mw === null ? '未確認' : mwText(mw), cap === null ? '未確認' : mwText(cap), pctText(usage)].forEach((v, i) => { e.values[i].textContent = v; });
       }
     }

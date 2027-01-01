@@ -24,6 +24,8 @@ export function nanpukuFlow(hokuriku: FlowLine[], chubu: FlowLine[], index: numb
   const h = into(hokuriku, HUB_ROWS.hokuriku), c = into(chubu, HUB_ROWS.chubu);
   return h === null || c === null ? null : Math.round((h - c) / 2);
 }
+/** 連系線の枠の向き。mw は from→相手が正、left・right は図の左右。null＝欠測（未確認）、'none'＝流れなし（公表値が0）。欠測と0は分ける */
+export const tieDirection = (t: { left: string; from: string }, mw: number | null): 'right' | 'left' | 'none' | null => mw === null ? null : mw === 0 ? 'none' : (mw > 0) === (t.from === t.left) ? 'right' : 'left';
 /** エリアの連系線の差引（正＝受電）。1本でも欠測なら null */
 export function areaNet(ties: readonly (readonly [string, 1 | -1])[], value: (id: string) => number | null): number | null {
   let sum = 0; for (const [id, sign] of ties) { const v = value(id); if (v === null) return null; sum += v * sign; }

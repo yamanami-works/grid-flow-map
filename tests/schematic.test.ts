@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {LINES, NODES, AREAS, TIES, NANPUKU, isTap} from '../src/schematic-layout.ts';
-import {rowDirection, nanpukuFlow, areaNet} from '../src/schematic-flow.ts';
+import {rowDirection, nanpukuFlow, areaNet, tieDirection} from '../src/schematic-flow.ts';
 import {uniqueAssets} from '../src/regions.ts';
 import {withoutTokyoOverlap} from '../src/tokyo-domain.ts';
 
@@ -68,6 +68,18 @@ test('連系線の枠・エリアの差引が使う線は図にあり、どの�
   }
   // 起点側のエリアは、線の a の設備が収録されている地域と合う
   assert.equal(facilityById.get(NODES['新山口'].ids[0])?.name, '新山口変電所');
+});
+test('連系線の枠の矢印：流れの先のエリアへ向く。0（流れなし）と欠測（未確認）は分けて、矢印にしない', () => {
+  const l = {left: '九州', from: '九州'}, r = {left: '九州', from: '中国'};
+  assert.deepEqual([5, -5, 0, -0, null].map(v => tieDirection(l, v)), ['right', 'left', 'none', 'none', null]);
+  assert.deepEqual([5, -5, 0, -0, null].map(v => tieDirection(r, v)), ['left', 'right', 'none', 'none', null]);
+  for (const t of TIES) { // 正の値は起点側から相手側へ。送電側・受電側（エリアの差引の符号）とも合う
+    const to = (v: number) => tieDirection(t, v) === 'right' ? t.right : t.left, sign = (name: string) => AREAS.find(a => a.name === name)!.ties.find(([id]) => id === t.line)![1];
+    assert.equal(to(1), t.from === t.left ? t.right : t.left, t.line); assert.equal(to(-1), t.from, t.line);
+    assert.equal(sign(to(1)), 1, t.line + '：矢印の先は受電'); assert.equal(-sign(to(-1)), 1, t.line);
+  }
+  const src = readFileSync('src/schematic.ts', 'utf8');
+  assert.match(src, /e\.dir\.textContent = flows \? '' : way === 'none' \? '流れなし' : '未確認'/); assert.match(src, /set\(e\.arrow, \{ display: flows \? null : 'none'.*'aria-label': label \}\)/, '矢印と文字は片方だけを出す');
 });
 test('公表の行の向き：166行すべてで、図の線の向きが決まり、確かめた向きと同じ', () => {
   const names = (e: (typeof LINES)[number]['a']) => isTap(e) ? [] : NODES[e].ids.map(id => facilityById.get(id)!.name);
