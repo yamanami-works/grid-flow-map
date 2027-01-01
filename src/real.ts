@@ -57,7 +57,7 @@ import { bindOutsideTapClose } from './mobile-panels';
 import { verifiedDay } from './flow-hash';
 import { nanpukuFlow } from './schematic-flow';
 import type { SchematicView, HostLine } from './schematic';
-import { demandAt, demandLines, demandStale, isDemand, type Demand } from './demand';
+import { demandStale, demandView, isDemand, type Demand } from './demand';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const esc = escapeHtml;
@@ -1319,7 +1319,7 @@ async function openSchematic(){
   line:schematicLine,facility:id=>geography?.facilities.find(f=>f.id===id),
   nanpuku:()=>{const of=(days:OcctoSnapshot[])=>days.find(d=>d.date===day),h=of(hokurikuDays),c=of(chubuDays),t=official?.actual.times[timeIndex()];if(!occto||!h||!c||!t)return null;const i=h.actual.times.indexOf(t);return i<0||c.actual.times[i]!==t?null:nanpukuFlow(h.actual.lines,c.actual.lines,i);},
   time:()=>{const dates=availableDates();return {date:day,dates:dates.includes(day)?dates:[...dates,day].sort().reverse(),index:hourIndex,ready:dayIndices().length>0,can:canStep(),status:schematicStatus()};},
-  demand:()=>({value:demandAt(demand,day,hourIndex),lines:demandLines(demand,day,hourIndex)}),
+  demand:()=>demandView(demand,day,hourIndex),
   setIndex:i=>{followLatest=false;hourIndex=i;renderFlow();},step:stepTime,setDate:selectFlowDate,latest:()=>$('#latest-flow').click(),
   selected:()=>selectedId&&(mode==='geo'||mode==='facility')?{kind:mode==='geo'?'line':'facility',id:selectedId}:null,
   select:p=>{if(p){mode=p.kind==='line'?'geo':'facility';$<HTMLSelectElement>('#data-mode').value=mode;picked=null;showConnected=false;}selectedId=p?.id??null;renderSelection();},

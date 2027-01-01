@@ -2,6 +2,7 @@
 // 値・接続・設備の情報はすべて host（real.ts）から受け取り、ここでは持たない。配置は src/schematic-layout.ts、決まりは docs/RULES.md 4節「模式図」。
 // 図は SVG（動かさない）、粒子は1枚のキャンバス（地図と同じ src/flow-particle.ts）。要素は createElementNS と textContent で作り、データの値を HTML に埋め込まない。
 import './schematic.css';
+import { chartPath, DEMAND_KEYS, niceScale, type DemandKey, type DemandView } from './demand';
 import { band } from './domain';
 import { drawParticles, particleLook, FRAME_MS, type DrawItem, type ParticlePalette } from './flow-particle';
 import { areaNet, rowDirection } from './schematic-flow';
@@ -15,8 +16,8 @@ export interface SchematicHost {
   /** 南福光の計算値（北陸→中部が正） */
   nanpuku(): number | null;
   time(): { date: string; dates: string[]; index: number; ready: boolean; can: { prev: boolean; next: boolean }; status: string };
-  /** 9エリアの需要（万kW）。表示中の時刻の値と、押したときの説明（1行ずつ） */
-  demand(): { value: number | null; lines: string[] };
+  /** 9エリア合計とエリア別の需要（万kW） */
+  demand(): DemandView;
   setIndex(index: number): void;
   step(delta: number): void;
   setDate(date: string): void;
@@ -72,11 +73,12 @@ const SHAPES: LineShape[] = LINES.map(layout => {
 });
 type LineEls = { casing: SVGPathElement; body: SVGPathElement; core: SVGPathElement; hit: SVGPathElement; num: SVGGElement; arrow: SVGPathElement; mw: SVGTextElement; pct: SVGTextElement };
 type TieEls = { frame: SVGRectElement; dir: SVGTextElement; values: SVGTextElement[]; note: SVGTextElement };
-type Panel = { root: HTMLElement; x0: number; width: number; lines: (LineEls | null)[]; nodes: Map<string, { g: SVGGElement; face: SVGRectElement }>; nets: Map<string, SVGTextElement>; ties: Map<string, TieEls> };
+type Panel = { root: HTMLElement; x0: number; width: number; lines: (LineEls | null)[]; nodes: Map<string, { g: SVGGElement; face: SVGRectElement }>; nets: Map<string, SVGTextElement>; demands: Map<string, SVGTextElement>; ties: Map<string, TieEls> };
 
 const HTML = `<header class="sch-head"><div class="sch-title"><h1>基幹系統 模式図（30分ごとの値）</h1><p>OCCTOの公表値をもとにした図です。リアルタイムではなく、OCCTOの画面でもありません</p></div>
 <div class="sch-time"><select class="sch-date" aria-label="実績日"></select><span class="sch-seg sch-step" role="group" aria-label="時刻（30分ごと）"><button type="button" class="sch-earlier" aria-label="30分前へ" title="30分前へ（押し続けると続けて戻る）">−</button><b class="sch-clock" aria-live="polite"></b><button type="button" class="sch-later" aria-label="30分後へ" title="30分後へ（押し続けると続けて進む）">＋</button></span><input class="sch-slider" type="range" min="0" max="47" aria-label="時刻（30分ごと）"><button type="button" class="sch-latest" title="需要と連系線もそろっている最新の時刻">最新</button></div>
-<div class="sch-demand"><button type="button" aria-expanded="false" aria-controls="sch-demand-note" title="押すと説明を表示"><small>9エリア需要</small><b></b><i>万kW</i></button><div id="sch-demand-note" class="sch-demand-note" hidden></div></div>
+<div class="sch-demand"><div class="sch-demand-bar" role="group" aria-label="需要（万kW）"></div>
+<section id="sch-demand-pop" class="sch-demand-pop" aria-label="需要のグラフ" hidden><div class="sch-pop-head"><h2></h2><button type="button" class="sch-pop-close" aria-label="需要のグラフを閉じる">×</button></div><div class="sch-pop-now"><span></span><strong></strong><i>万kW</i><p></p></div><div class="sch-pop-chart"></div><div class="sch-pop-areas" role="group" aria-label="グラフに出す需要"></div><details><summary>この値について</summary><div></div></details></section></div>
 <button type="button" class="sch-back"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 5l5-2 6 2 5-2v12l-5 2-6-2-5 2zM7 3v12M13 5v12"/></svg>地図に戻る</button>
 <div class="sch-tools"><span class="sch-seg" role="group" aria-label="並べ方"><button type="button" data-rows="1">横長</button><button type="button" data-rows="2">2段</button></span><span class="sch-seg" role="group" aria-label="大きさ" title="ホイールでも拡大・縮小できます"><button type="button" class="sch-out" aria-label="縮小">−</button><b class="sch-zoom">100%</b><button type="button" class="sch-in" aria-label="拡大">＋</button><button type="button" class="sch-reset">元に戻す</button></span></div></header>
 <p class="sch-status" role="status" hidden></p>
@@ -93,8 +95,9 @@ export class SchematicView {
   private readonly narrow = matchMedia('(max-width: 760px)');
   private readonly abort = new AbortController(); private readonly resize: ResizeObserver;
   private dates = ''; private opener: SVGElement | null = null;
+  private demandKey: DemandKey | null = null; private demandHover: number | null = null; // 開いている需要のグラフと、グラフの上で読んでいる時刻
   constructor(private readonly host: SchematicHost, parent: HTMLElement) {
-    this.root = document.createElement('section'); this.root.className = 'schematic'; this.root.setAttribute('aria-label', '基幹系統の模式図'); this.root.innerHTML = HTML;
+    this.root = document.createElement('section'); this.root.className = 'schematic'; this.root.setAttribute('aria-label', '基幹系統の模式図'); this.root.innerHTML = HTML; this.makeDemandButtons();
     parent.append(this.root);
     this.stage = this.q('.sch-stage'); this.inner = this.q('.sch-inner'); this.canvas = this.q<HTMLCanvasElement>('canvas'); this.ctx = this.canvas.getContext('2d');
     if (this.narrow.matches) this.q<HTMLDetailsElement>('.sch-foot details').open = false;
@@ -118,7 +121,7 @@ export class SchematicView {
     const base = svg('svg', { viewBox, class: 'sch-base', 'aria-hidden': 'true' }, root), top = svg('svg', { viewBox, class: 'sch-top', role: 'group', 'aria-label': '送電線と設備' }, root);
     const inside = (a: number, b: number) => b > x0 && a < x0 + width;
     for (const a of AREAS) svg('polygon', { points: a.shape.map(([x, y]) => X(x) + ',' + Y(y)).join(' '), fill: '#1a2436', stroke: '#46587a', 'stroke-width': 1.2 }, base);
-    const hits = svg('g', {}, top), nums = svg('g', { 'pointer-events': 'none' }, top), out: Panel = { root, x0, width, lines: [], nodes: new Map(), nets: new Map(), ties: new Map() };
+    const hits = svg('g', {}, top), nums = svg('g', { 'pointer-events': 'none' }, top), out: Panel = { root, x0, width, lines: [], nodes: new Map(), nets: new Map(), demands: new Map(), ties: new Map() };
     const line = { fill: 'none', 'stroke-linejoin': 'round' };
     out.lines = SHAPES.map((s, i) => {
       if (!inside(s.box[0], s.box[2])) return null;
@@ -136,6 +139,7 @@ export class SchematicView {
       svg('rect', { x: x + 14, y, width: 86, height: 24, rx: 5, fill: '#2f6fc0' }, fixed); svg('text', { x: x + 57, y: y + 17.5, 'font-size': 16, 'font-weight': 700, fill: '#fff', 'text-anchor': 'middle' }, fixed, a.name);
       svg('text', { x: x + 57, y: y + 39, 'font-size': 11, fill: '#9fc3e6', 'text-anchor': 'middle' }, fixed, '連系線の差引');
       out.nets.set(a.name, svg('text', { x: x + 57, y: y + 55, 'font-size': 14, 'font-weight': 600, fill: '#fff', 'text-anchor': 'middle' }, fixed));
+      out.demands.set(a.name, svg('text', { class: 'sch-area-demand', x: x + 57, y: y + 73, 'font-size': 14, 'font-weight': 600, fill: '#a9d6fb', 'text-anchor': 'middle' }, fixed)); // スマホだけ。PC は上のバーに出す
     }
     for (const t of TIES) {
       const x = X(t.at[0]), y = Y(t.at[1]), w = 119; if (!inside(x, x + w)) continue;
@@ -208,9 +212,73 @@ export class SchematicView {
     const clock = this.q('.sch-clock'), text = String(t.index >> 1).padStart(2, '0') + ':' + (t.index % 2 ? '30' : '00'); if (clock.textContent !== text) clock.textContent = text;
     const slider = this.q<HTMLInputElement>('.sch-slider'); slider.value = String(t.index); slider.setAttribute('aria-valuetext', text); slider.disabled = !t.ready;
     this.q<HTMLButtonElement>('.sch-earlier').disabled = !t.can.prev; this.q<HTMLButtonElement>('.sch-later').disabled = !t.can.next;
-    const d = this.host.demand(), box = this.q('.sch-demand'); box.querySelector('b')!.textContent = d.value === null ? '未確認' : NUMBER.format(d.value); box.querySelector('i')!.hidden = d.value === null;
-    box.querySelector('.sch-demand-note')!.replaceChildren(...d.lines.map(t => { const p = document.createElement('p'); p.textContent = t; return p; }));
+    this.updateDemand();
     const status = this.q('.sch-status'); if (status.textContent !== t.status) status.textContent = t.status; status.hidden = !t.status;
+  }
+  // ---- 需要 ----
+  /** 合計と9エリアのボタン：上のバー（スマホは合計だけ）と、窓の中（スマホだけ） */
+  private makeDemandButtons() {
+    const el = (tag: string, parent: HTMLElement, text = '') => { const e = document.createElement(tag); e.textContent = text; parent.append(e); return e; };
+    for (const [key, name] of DEMAND_KEYS) {
+      const bar = el('button', this.q('.sch-demand-bar')) as HTMLButtonElement, pick = el('button', this.q('.sch-pop-areas')) as HTMLButtonElement;
+      for (const b of [bar, pick]) { b.type = 'button'; b.dataset.demand = key; }
+      bar.title = '押すと、その日の需要のグラフを表示'; bar.setAttribute('aria-controls', 'sch-demand-pop');
+      const label = el('small', bar, key === 'total' ? '9エリア' : name); if (key === 'total') { el('span', label, '合計'); el('em', label, '需要'); } // スマホは「9エリア需要」
+      el('b', bar); if (key === 'total') el('i', bar, '万kW');
+      el('span', pick, name); el('b', pick);
+    }
+  }
+  private buttons(sel: string) { return Array.from(this.root.querySelectorAll<HTMLElement>(sel)); }
+  /** 枠は作り直さず値だけを替える（ボタンのフォーカスと「この値について」の開閉を保つ） */
+  private updateDemand() {
+    const d = this.host.demand();
+    for (const item of d.items) {
+      const text = item.value === null ? '未確認' : NUMBER.format(item.value);
+      for (const b of this.buttons(`[data-demand="${item.key}"]`)) { const v = b.querySelector('b')!; if (v.textContent !== text) v.textContent = text; v.classList.toggle('sch-unknown', item.value === null); const unit = b.querySelector('i'); if (unit) unit.hidden = item.value === null; }
+      for (const p of this.panels) { const e = p.demands.get(item.name); if (e) e.textContent = item.value === null ? '需要 未確認' : `需要 ${text} 万kW`; }
+    }
+    this.drawDemand(d);
+  }
+  private drawDemand(d = this.host.demand()) {
+    const key = this.demandKey, item = d.items.find(x => x.key === key), pop = this.q('.sch-demand-pop');
+    for (const b of this.buttons('[data-demand]')) { const on = b.dataset.demand === key; if (b.closest('.sch-demand-bar')) b.setAttribute('aria-expanded', String(this.narrow.matches ? key !== null : on)); else b.setAttribute('aria-pressed', String(on)); } // スマホのバーは合計だけなので、窓が開いているかを示す
+    if (!item) return;
+    const i = this.demandHover ?? d.index, v = item.values[i] ?? null, clock = (i: number) => String(i >> 1).padStart(2, '0') + ':' + (i % 2 ? '30' : '00'), known = item.values.filter((n): n is number => n !== null), max = Math.max(...known), min = Math.min(...known);
+    pop.querySelector('h2')!.textContent = `${item.name}${key === 'total' ? '' : 'エリア'}の需要　${d.date.replaceAll('-', '/')}`;
+    pop.querySelector('.sch-pop-now span')!.textContent = clock(i); pop.querySelector('.sch-pop-now strong')!.textContent = v === null ? '未確認' : NUMBER.format(v); pop.querySelector<HTMLElement>('.sch-pop-now i')!.hidden = v === null;
+    const range = known.length ? [`最大 ${NUMBER.format(max)}（${clock(item.values.indexOf(max))}）`, `最小 ${NUMBER.format(min)}（${clock(item.values.indexOf(min))}）`] : [];
+    pop.querySelector('.sch-pop-now p')!.textContent = range.join('\n');
+    const note = pop.querySelector('details div')!; if (note.textContent !== item.lines.join('')) note.replaceChildren(...item.lines.map(t => { const p = document.createElement('p'); p.textContent = t; return p; }));
+    const box = pop.querySelector<HTMLElement>('.sch-pop-chart')!, W = box.clientWidth, H = box.clientHeight; if (!W || !H) return;
+    const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${item.name}の需要のグラフ。${range.join('、') || '値は未確認'}` }), left = 46, right = W - 14, top = 8, bottom = H - 22;
+    const x = (i: number) => left + (right - left) * i / 48;
+    for (let h = 0; h <= 24; h += W < 400 ? 6 : 3) svg('text', { x: x(h * 2), y: H - 5, 'text-anchor': 'middle' }, g, h + '時');
+    svg('path', { d: `M${x(i).toFixed(1)} ${top}V${bottom}`, stroke: '#ffe27a', 'stroke-dasharray': '3 3' }, g);
+    if (known.length) {
+      const { lo, hi, step } = niceScale(min, max), y = (n: number) => top + (bottom - top) * (hi - n) / (hi - lo);
+      for (let n = lo; n <= hi; n += step) {
+        svg('path', { d: `M${left} ${y(n).toFixed(1)}H${right}`, stroke: '#28405a' }, g);
+        svg('text', { x: left - 6, y: y(n) + 4, 'text-anchor': 'end' }, g, NUMBER.format(n));
+      }
+      svg('path', { d: chartPath(item.values, x, y), fill: 'none', stroke: '#5fb4ff', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
+      if (v !== null) svg('circle', { cx: x(i), cy: y(v), r: 5, fill: '#ffe27a', stroke: '#0f2134', 'stroke-width': 2 }, g);
+    } else svg('text', { x: (left + right) / 2, y: (top + bottom) / 2, 'text-anchor': 'middle', class: 'sch-pop-none' }, g, 'この日の値は、まだ公表されていないか、取得できていません');
+    box.replaceChildren(g);
+  }
+  /** 窓の位置（押したボタンの下。右にはみ出さない）と、画面に収まる高さ */
+  private placeDemand() {
+    if (!this.demandKey) return;
+    const pop = this.q('.sch-demand-pop'), bar = this.q('.sch-demand-bar'), b = this.buttons('.sch-demand-bar [data-demand]').find(b => b.dataset.demand === this.demandKey)!;
+    pop.style.left = this.narrow.matches ? '' : Math.max(0, Math.min(b.offsetLeft, bar.offsetWidth - pop.offsetWidth)) + 'px';
+    pop.style.maxHeight = Math.max(160, window.innerHeight - pop.getBoundingClientRect().top - 8) + 'px';
+  }
+  private showDemand(key: DemandKey | null, focus = false) {
+    const old = this.demandKey; if (key === old) return;
+    this.demandKey = key; this.demandHover = null; this.q('.sch-demand-pop').hidden = !key;
+    if (key) this.placeDemand();
+    this.drawDemand();
+    if (!focus || !old) return;
+    const shown = this.buttons('.sch-demand-bar [data-demand]').filter(b => b.offsetWidth); (shown.find(b => b.dataset.demand === old) ?? shown[0])?.focus(); // スマホのバーは合計だけ
   }
   updateSelection() {
     const s = this.host.selected();
@@ -277,7 +345,6 @@ export class SchematicView {
   }
 
   // ---- 操作 ----
-  private showDemand(open: boolean) { this.q('.sch-demand-note').hidden = !open; this.q('.sch-demand button').setAttribute('aria-expanded', String(open)); }
   /** 時刻の −・＋：1回押すと30分、押し続けると続けて動く */
   private stepper(sel: string, delta: number) {
     const b = this.q<HTMLButtonElement>(sel), signal = this.abort.signal; let timer = 0, held = false;
@@ -291,8 +358,14 @@ export class SchematicView {
     on('.sch-back', () => this.host.close()); on('.sch-latest', () => this.host.latest()); on('.sch-prev', () => this.go(-1)); on('.sch-next', () => this.go(1));
     on('.sch-in', () => this.zoom(1.25)); on('.sch-out', () => this.zoom(0.8)); on('.sch-reset', () => this.zoom(1 / this.zoomK));
     on('[data-rows="1"]', () => this.setRows(1)); on('[data-rows="2"]', () => this.setRows(2));
-    on('.sch-demand button', () => this.showDemand(this.q('.sch-demand-note').hidden));
-    document.addEventListener('pointerdown', e => { if (e.target instanceof Element && !e.target.closest('.sch-demand')) this.showDemand(false); }, { signal });
+    // 需要：バーのボタンは開く・閉じる、窓の中のボタン（スマホ）は切り替えるだけ。開いたまま日付と時刻を動かせる
+    for (const b of this.buttons('[data-demand]')) b.addEventListener('click', () => { const key = b.dataset.demand as DemandKey; this.showDemand(b.closest('.sch-demand-bar') && (this.narrow.matches ? this.demandKey : this.demandKey === key) ? null : key); }, { signal });
+    on('.sch-pop-close', () => this.showDemand(null, true));
+    document.addEventListener('pointerdown', e => { if (e.target instanceof Element && !e.target.closest('.sch-demand,.sch-time')) this.showDemand(null); }, { signal });
+    const chart = this.q('.sch-pop-chart'), hover = (i: number | null) => { if (i !== this.demandHover) { this.demandHover = i; this.drawDemand(); } };
+    for (const t of ['pointerdown', 'pointermove'] as const) chart.addEventListener(t, e => { const r = chart.getBoundingClientRect(); hover(Math.max(0, Math.min(47, Math.round((e.clientX - r.left - 46) / (r.width - 60) * 48)))); }, { signal });
+    for (const t of ['pointerleave', 'pointercancel']) chart.addEventListener(t, () => hover(null), { signal });
+    window.addEventListener('resize', () => { this.placeDemand(); this.drawDemand(); }, { signal });
     this.q('.sch-slider').addEventListener('input', e => this.host.setIndex(Number((e.target as HTMLInputElement).value)), { signal });
     this.stepper('.sch-earlier', -1); this.stepper('.sch-later', 1);
     this.q('.sch-date').addEventListener('change', e => this.host.setDate((e.target as HTMLSelectElement).value), { signal });
@@ -314,8 +387,8 @@ export class SchematicView {
     s.addEventListener('touchstart', e => { pinch = e.touches.length === 2 ? gap(e) : 0; }, { signal, passive: true });
     s.addEventListener('touchmove', e => { if (e.touches.length !== 2 || !pinch) return; e.preventDefault(); const g = gap(e); this.zoom(g / pinch, (e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2); pinch = g; }, { signal, passive: false });
     s.addEventListener('touchend', () => { pinch = 0; }, { signal, passive: true });
-    // Esc は需要の説明→詳細→模式図の順に閉じる
-    document.addEventListener('keydown', e => { if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]')) return; if (!this.q('.sch-demand-note').hidden) this.showDemand(false); else if (this.host.selected()) this.host.select(null); else this.host.close(); }, { signal });
+    // Esc は需要のグラフ→詳細→模式図の順に閉じる
+    document.addEventListener('keydown', e => { if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]')) return; if (this.demandKey) this.showDemand(null, true); else if (this.host.selected()) this.host.select(null); else this.host.close(); }, { signal });
     document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelAnimationFrame(this.raf); this.raf = 0; } else this.loop(); }, { signal });
   }
 }

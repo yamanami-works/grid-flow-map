@@ -63,7 +63,7 @@ jobs:
         env:
           NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/config/ca/globalsign-gcc-r46-ov-tls-ca-2025.pem
         run: node scripts/update-all.mjs
-      # 9エリアの需要（OCCTO の5分間隔値。2026-12-30、docs/RULES.md 5節）：公開中のサイトの前回分を読み戻し（sha256 で照合）、今日・前日と欠けた過去日を1日だけ取る。
+      # 9エリアの需要（OCCTO の5分間隔値。2026-12-30、docs/RULES.md 5節）：公開中のサイトの前回分を読み戻し（sha256 で照合）、今日と、前日か欠けた過去日のどちらか1日の、合計とエリア別を取る。
       #   push では読み戻しだけ。全体で120秒まで。失敗しても配置は止めない。証明書は上と同じ理由でこの手順にも渡す
       - env:
           DEMAND_MODE: ${{ github.event_name == 'push' && '--restore-only' || '' }}
